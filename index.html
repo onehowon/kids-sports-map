@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아이 운동 강좌 지도</title>
+<meta name="description" content="송파·일산·분당 공공 스포츠센터 네 곳의 어린이·청소년 반을 나이·요일·시각으로 찾고, 스포츠강좌이용권 월 한도(10만 5천 원) 안에서 짜 봅니다.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%232d6a3a%22/%3E%3Cpath d=%22M6 22h20M6 16h20M6 10h20%22 stroke=%22%23f5f1e8%22 stroke-width=%222%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="site-head">
+  <div class="wrap head-inner">
+    <p class="kicker">송파 · 일산 · 분당 공공 스포츠센터</p>
+    <h1 class="title">아이 운동 강좌 지도</h1>
+    <p class="subtitle">스포츠강좌이용권 한도 안에서</p>
+    <nav class="tabs" aria-label="화면">
+      <a href="#find" data-route="find">우리 아이 반 찾기</a>
+      <a href="#plan" data-route="plan">한도 안에서 짜 보기 <span class="tab-count num" id="planCount" hidden></span></a>
+      <a href="#note" data-route="note">데이터 노트</a>
+    </nav>
+  </div>
+</header>
+
+<div class="band" role="note">
+  <div class="wrap band-inner">
+    <p><strong>자료 기준:</strong> <span id="bandMonths">센터별 자료 기준 월을 불러오는 중</span></p>
+    <p><strong>정원은 잔여석이 아닙니다.</strong> 정원은 모집 인원입니다.</p>
+  </div>
+</div>
+
+<main id="main" class="wrap">
+  <p id="loadError" class="load-error" hidden>자료를 불러오지 못했습니다. 이 폴더를 웹 서버로 열어 주세요(README 참고).</p>
+
+  <!-- 화면 1 -->
+  <section id="view-find" class="view" aria-labelledby="h-find">
+    <h2 id="h-find" class="view-title" tabindex="-1">우리 아이 반 찾기</h2>
+    <div class="lead-block">
+      <p class="lead" id="leadText"></p>
+      <ul class="figures" id="figures"></ul>
+      <p class="hint" id="scheduleHint"></p>
+      <p class="voucher-note">월 수강료가 이용권 월 한도(10만 5천 원) 이하인 반에 표시합니다. 네 센터는 스포츠강좌이용권 등록 시설입니다. 이 반을 이용권으로 낼 수 있는지는 확인하지 못했으니, 신청 전에 센터에 꼭 물어보세요.</p>
+    </div>
+
+    <div class="find-layout">
+      <form class="filters" id="filters" aria-label="찾기 조건">
+        <fieldset>
+          <legend><span class="step num">1</span> 아이 나이</legend>
+          <div class="chips" id="ageChips"></div>
+        </fieldset>
+        <fieldset>
+          <legend><span class="step num">2</span> 데려다 줄 수 있는 때</legend>
+          <p class="fs-help">여러 개 고를 수 있습니다. 고르지 않으면 모두 봅니다.</p>
+          <div class="chips" id="whenChips"></div>
+        </fieldset>
+        <fieldset>
+          <legend><span class="step num">3</span> 가까운 센터</legend>
+          <div class="chips chips-col" id="centerChips"></div>
+        </fieldset>
+        <fieldset class="fs-tight">
+          <legend class="visually-hidden">금액과 정렬</legend>
+          <label class="check"><input type="checkbox" id="limitOnly" checked> 월 10만 5천 원 이하만 보기</label>
+          <label class="select-label" for="sortBy">정렬</label>
+          <select id="sortBy">
+            <option value="time">시작 시각 이른 순</option>
+            <option value="fee">수강료 낮은 순</option>
+          </select>
+        </fieldset>
+      </form>
+
+      <div class="results">
+        <div class="results-head">
+          <p class="count" id="resultCount" aria-live="polite"></p>
+          <p class="legend-line"><span class="badge badge-est">대상 추정</span> 대상 열이 비었거나 "성인남여및청소년"이라 강좌명으로 아이 반이라고 판단한 반입니다.</p>
+        </div>
+        <div class="cards" id="cards"></div>
+        <section class="past" id="pastBlock" hidden aria-labelledby="h-past">
+          <h3 id="h-past">지난 방학 특강 기록</h3>
+          <p class="past-note">올겨울 방학 특강은 아직 공개 자료에 없습니다. 12월에 센터 안내를 확인하세요. 아래는 이미 끝난 특강이라 담을 수 없습니다. 다음 방학에 어떤 반이 열릴지 가늠하는 데 쓰세요.</p>
+          <h4 id="h-ended">자료 기준 월의 방학 특강 <span class="muted">특강 기간이 끝남</span></h4>
+          <div class="cards" id="endedCards"></div>
+          <h4 id="h-winter">지난 겨울방학 개설 기록 <span class="muted">2025년 12월~2026년 2월</span></h4>
+          <div class="cards" id="pastCards"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- 화면 2 -->
+  <section id="view-plan" class="view" aria-labelledby="h-plan" hidden>
+    <h2 id="h-plan" class="view-title" tabindex="-1">한도 안에서 짜 보기</h2>
+    <p class="voucher-fixed">네 센터는 스포츠강좌이용권 등록 시설입니다. 이 반을 이용권으로 낼 수 있는지는 확인하지 못했으니, 신청 전에 센터에 꼭 물어보세요.</p>
+
+    <div class="plan-layout">
+      <div class="plan-sum" id="planSum" aria-live="polite"></div>
+      <div class="plan-main">
+        <div id="planWarn"></div>
+        <ol class="plan-list" id="planList"></ol>
+        <div class="plan-empty" id="planEmpty" hidden>
+          <p>아직 담은 반이 없습니다.</p>
+          <p><a href="#find">우리 아이 반 찾기</a>에서 카드의 "담기"를 누르면 여기에 모입니다.</p>
+        </div>
+        <section class="contact" id="planContact" aria-labelledby="h-contact">
+          <h3 id="h-contact">신청과 확인은 센터에서</h3>
+          <p>이 화면에는 결제나 신청 기능이 없습니다. 아래 센터 안내 페이지에서 요금·시간을 확인하고, 이용권으로 낼 수 있는 반인지 전화로 물어보세요.</p>
+          <ul class="contact-list" id="contactList"></ul>
+          <p>이용권 등록 시설은 <a href="https://svoucher.kspo.or.kr/course/memberFacilityList.do?menuNo=8&amp;topMenuNo=1" rel="noopener" target="_blank">스포츠강좌이용권 누리집 시설 조회</a>에서도 볼 수 있습니다. 결제는 센터 확인 뒤 이용권 누리집에서 합니다.</p>
+        </section>
+        <div class="share" id="shareBox" hidden>
+          <button type="button" class="btn btn-ghost" id="copyLink">이 구성 링크 복사</button>
+          <button type="button" class="btn btn-ghost" id="clearPlan">모두 비우기</button>
+          <span class="share-msg" id="shareMsg" aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 화면 3 -->
+  <section id="view-note" class="view note" aria-labelledby="h-note" hidden>
+    <h2 id="h-note" class="view-title" tabindex="-1">데이터 노트</h2>
+    <p class="note-lead">이 지도가 어떤 자료를 어떻게 다듬었는지, 무엇을 알 수 없는지 적었습니다.</p>
+
+    <section aria-labelledby="n1">
+      <h3 id="n1">1. 사용 데이터</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption class="visually-hidden">사용한 기관 개방 데이터</caption>
+          <thead><tr><th scope="col">포털 번호</th><th scope="col">데이터 이름</th><th scope="col">받은 파일</th><th scope="col">자료 기준 월</th><th scope="col">포털 갱신 주기</th><th scope="col">이용허락범위</th></tr></thead>
+          <tbody id="srcRows"></tbody>
+        </table>
+      </div>
+      <p>제공: 한국체육산업개발(공공데이터포털 파일 데이터). 이용허락범위와 갱신 주기는 2026년 11월 23일 포털 상세 페이지에서 확인했습니다.</p>
+      <p>함께 확인한 자료</p>
+      <ul>
+        <li>스포츠강좌이용권 누리집 시설 조회(2026-11-23): 네 센터 모두 등록 시설로 나옵니다. 분당은 "국민체육진흥공단" 이름으로 등록돼 있습니다.</li>
+        <li>2026년 유·청소년 스포츠강좌이용권: 5~18세(2008~2021년생) 기초생활보장 수급·차상위·한부모 등 가구, 매월 10만 5천 원 안에서 수강료 지원.</li>
+        <li>센터 요금·시간 안내 페이지: 어린이 수영 대상(초등학생~중학생), 당월 회원 토요일 자유수영, 배드민턴 어린이반(초3 이상).</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="n2">
+      <h3 id="n2">2. 가공 규칙</h3>
+      <ol class="rules">
+        <li><strong>고유 강좌 묶기.</strong> 센터·종목·강좌명·요일 원문·시작 시각이 같으면 한 반으로 봅니다. 달마다 반복해 올라온 행을 하나로 줄였습니다.</li>
+        <li><strong>강사 이름 지우기.</strong> 강좌명 끝에 붙은 사람 이름을 지웠습니다(원자료 9,012행, 고유 강좌 549개). 화면 파일을 만들 때 지운 이름 목록으로 한 번 더 검사합니다.</li>
+        <li><strong>아이 반 고르기.</strong> 대상 열이 유아·어린이·청소년이면 그대로 씁니다(열). 대상 열이 비었거나 "성인남여및청소년"이면 강좌명에 유아·키즈·어린이·초등·쥬니어·방학·청소년·중학 같은 낱말이 있을 때 아이 반으로 봅니다(추정). 지금 보이는 반 가운데 추정은 <span id="estCount" class="num"></span>개이고, 카드에 "대상 추정"으로 표시했습니다.</li>
+        <li><strong>자유이용 요일 따로 두기.</strong> 요일 열의 "(토)", 강좌명의 "(토.자유수영)", "토일자유"는 당월 회원이 그날 자유수영·자유이용을 할 수 있다는 표시입니다. 수업 요일로 세지 않고 카드에 "토요일 자유수영 포함"처럼 따로 적었습니다.</li>
+        <li><strong>뺀 것.</strong> 자유이용권, 교재비·간식비 항목, 학교 단체 계약 반, 폐강 표시 반, 운동이 아닌 유아 특강(한글·영어·미술·독서·클레이아트·종일반 <span id="nonSportCount" class="num"></span>개).</li>
+        <li><strong>나이 구간.</strong> 강좌명의 출생 연도("19~14년생")·학년("초등1~3학년")·나이("5~7세")를 먼저 읽고, 없으면 센터 요금 안내의 대상을 씁니다. 둘 다 없으면 대상 열을 씁니다. 대상 열로도 나이를 정할 수 없으면 "나이 조건은 센터에 확인"으로 두고, 나이를 고르면 목록에서 뺍니다(<span id="ageUnknown" class="num"></span>개). 출생 연도는 그해 학년으로 바꿔 보여 줍니다.</li>
+        <li><strong>자료 기준 월.</strong> 센터마다 파일 수정일이 속한 달까지 중 50행 이상 올라온 가장 최근 달입니다. 그 뒤 달은 미리 올라온 일부라 쓰지 않았습니다.</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="n3">
+      <h3 id="n3">3. 한계</h3>
+      <ul>
+        <li><strong>정원은 잔여석이 아닙니다.</strong> 자료에는 모집 인원만 있고 등록 인원·대기 인원이 없습니다. 자리가 있는지는 센터에 물어야 합니다.</li>
+        <li><strong>강좌 단위 이용권 등록은 확인하지 못했습니다.</strong> 시설 단위 등록만 확인했습니다. 이용권 누리집의 강좌 목록은 신청 기간에만 열리고 로그인이 필요합니다. 그래서 "월 10만 5천 원 이하" 표시는 금액 비교일 뿐 결제 가능 표시가 아닙니다.</li>
+        <li><strong>자료가 몇 달 늦습니다.</strong> 포털 파일은 연 1회 또는 반기 1회 갱신됩니다. 올림픽공원스포츠센터는 2026년 1월 기록이 가장 최근입니다. 반·시각·금액은 달마다 바뀔 수 있습니다.</li>
+        <li><strong>이용권 결제 방식.</strong> 이용권 누리집 연혁에 "3개월 당 31만 5천 원 결제 한도"로 바뀌었다는 문구가 있습니다. 이 화면은 월 수강료만 한도와 비교합니다.</li>
+        <li><strong>방학 특강 금액</strong>은 특강 기간(예: 3주 15회) 전체 금액입니다. 한 달 수강료와 다르게 읽어야 합니다. 특강 기간이 끝난 반은 지난 기록으로만 보여 주고 담을 수 없습니다(지금 <span id="endedCount" class="num"></span>개).</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="n4">
+      <h3 id="n4">4. 기관에 드리는 추가 개방 요청</h3>
+      <ol class="asks">
+        <li><strong>강좌별 연령 구간 열.</strong> 출생 연도나 학년 범위를 열로 주시면 나이 고르기가 강좌명 추정에서 벗어납니다.</li>
+        <li><strong>대상 열 보완.</strong> 센터마다 대상 열을 채우는 방식이 달라, 일부 반은 강좌명으로 대상을 추정했습니다. 유아·어린이·청소년 구분을 네 센터가 같은 말로 채워 주시면 추정이 줄어듭니다.</li>
+        <li><strong>스포츠강좌이용권 등록 강좌 표시.</strong> 반마다 이용권 결제 대상인지 표시하는 열이 있으면 "결제 가능 여부는 센터 확인" 문구를 줄일 수 있습니다.</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="n5" class="ops">
+      <h3 id="n5">5. 운영자 보기: 아이 반은 언제 열리나</h3>
+      <p id="heatLead"></p>
+      <div class="table-wrap">
+        <table class="heat" id="heat">
+          <caption class="visually-hidden">아이 반 정규 수업의 요일과 시작 시각</caption>
+        </table>
+      </div>
+      <p class="heat-note">네 센터를 합친 수입니다. 센터끼리 견주지 않습니다. 한 반이 월·수·금이면 세 칸에 하나씩 셉니다. 자유이용 요일과 방학 특강은 세지 않았고, 반이 하나도 없는 시각은 줄을 뺐습니다.</p>
+      <h4>방학 특강 개설 기록</h4>
+      <p id="vacLead"></p>
+      <div class="table-wrap">
+        <table class="data-table vac-table" id="vacTable"><caption class="visually-hidden">월별 방학 특강 고유 반 수</caption></table>
+      </div>
+    </section>
+
+    <section aria-labelledby="n6">
+      <h3 id="n6">6. 내려받기와 출처</h3>
+      <ul>
+        <li><a href="data/kids_now.json">data/kids_now.json</a>: 이 화면이 쓰는 파일(현재 아이 반과 지난 겨울방학 기록)</li>
+        <li>원자료: 공공데이터포털 <span id="srcLinks"></span></li>
+        <li>이 페이지는 한국체육산업개발 공공데이터 활용 경진대회 출품작이며 기관의 공식 서비스가 아닙니다.</li>
+      </ul>
+    </section>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <p>출처: 한국체육산업개발 강좌정보(공공데이터포털 15101610·15110953·15114776·15118652), 이용허락범위 제한 없음. 화면 파일 만든 날 <span id="genDate" class="num"></span>.</p>
+    <p>공모전 출품작이며 기관 공식 서비스가 아닙니다. 신청·결제는 각 센터와 스포츠강좌이용권 누리집에서 하세요.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
