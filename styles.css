@@ -116,7 +116,10 @@ a:hover { text-decoration-thickness: 0.2rem; }
 
 /* ---------- 본문 공통 ---------- */
 main.wrap { padding-top: 2.4rem; padding-bottom: 4.8rem; }
-.load-error { padding: 1.2rem 1.6rem; border: 1px solid var(--c-control); border-radius: 0.6rem; }
+.load-error { margin-bottom: 2.4rem; padding: 1.6rem; border: 1px solid var(--c-control); border-radius: 0.6rem; }
+.load-error p { margin: 0 0 1.2rem; }
+.load-error .krds-btn { min-height: 4.8rem; height: auto; }
+html.load-failed .view { display: none !important; }
 .view-title { margin: 0; font-size: var(--fs-h2); line-height: 1.35; }
 .view-title:focus, .view-title:focus-visible, .sum-title:focus-visible, .result-count:focus-visible { outline: none; box-shadow: none; }
 .view-lead { margin: 0.4rem 0 2.4rem; color: var(--c-subtle); max-width: 44em; }
@@ -134,12 +137,12 @@ p { margin: 0 0 1.2rem; }
 .chip-group { flex-wrap: wrap; gap: 0.8rem; }
 .chip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
 .chip-grid .krds-form-chip input ~ label {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ck name name" "ck sub n";
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "name name name" "ck sub n";
   align-items: center; justify-content: stretch; width: 100%; height: 100%; gap: 0; padding-top: 0.8rem; padding-bottom: 0.8rem;
 }
-/* 휴대폰 2열에서 센터 이름이 한 줄에 들도록 체크 표시는 빼고(고른 칩은 채운 바탕과 고대비 테두리로 구분) 여백을 줄인다 */
-.chip-grid .krds-form-chip input ~ label:before { display: none !important; }
-.chip-grid .krds-form-chip input[type=checkbox] ~ label { padding: 0.6rem 0.8rem; font-size: var(--fs-small); }
+/* 휴대폰 2열: 다른 칩처럼 고른 칩에만 흰 체크. 센터 이름이 한 줄에 들도록 체크는 둘째 줄(지역 앞)에 둔다 */
+.chip-grid .krds-form-chip input ~ label:before { grid-area: ck; margin-right: 0.4rem; }
+.chip-grid .krds-form-chip input[type=checkbox] ~ label { padding: 0.6rem 0.8rem; font-size: var(--fs-small); column-gap: 0; }
 .chip-grid .chip-label { grid-area: name; }
 .chip-grid .chip-sub { grid-area: sub; }
 .chip-grid .chip-n { grid-area: n; }
@@ -193,7 +196,7 @@ p { margin: 0 0 1.2rem; }
   --krds-form-select--color-border: var(--c-control);
   --krds-form-select--color-text: var(--c-text);
 }
-.results-note { margin: 1.2rem 0 0.8rem; font-size: var(--fs-small); color: var(--c-text); }
+.results-note { margin: 1.2rem 0 0.8rem; font-size: var(--fs-small); color: var(--c-text); line-height: 1.5; }
 .results-src { margin: 1.6rem 0 0; font-size: var(--fs-small); color: var(--c-subtle); }
 .more { padding: 1.6rem 0 0; }
 .more .krds-btn { width: 100%; min-height: 4.8rem; height: auto; font-size: var(--fs-small); font-weight: var(--fw-medium); }
@@ -228,7 +231,19 @@ p { margin: 0 0 1.2rem; }
 .row-flag.is-over { color: var(--c-danger); font-weight: var(--fw-medium); }
 .row-act { margin-top: 0.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
 .row-act .krds-btn { min-height: 4.4rem; height: auto; font-size: var(--fs-small); font-weight: var(--fw-medium); }
-.row-orig { margin: 0.4rem 0 0; font-size: var(--fs-small); color: var(--c-subtle); }
+/* 대상 학년은 회색 줄 안에서도 눈에 띄게. 고른 나이의 일부만 받는 반은 "대상:"을 붙여 더 진하게 */
+.row-meta .row-age { color: var(--c-text); font-weight: var(--fw-medium); }
+.row-meta .row-age.is-partial { font-weight: var(--fw-strong); }
+/* 센터가 쓴 원래 강좌명: 접어 둠 */
+.row-orig { margin: 0; font-size: var(--fs-small); color: var(--c-subtle); }
+.row-orig summary { display: inline-flex; align-items: center; min-height: 4.4rem; cursor: pointer; color: var(--c-subtle); }
+.row-orig summary::-webkit-details-marker { display: none; }
+.row-orig summary::before {
+  content: ""; flex: none; width: 0; height: 0; margin-right: 0.6rem;
+  border-style: solid; border-width: 0.45rem 0 0.45rem 0.6rem; border-color: transparent transparent transparent currentColor;
+}
+.row-orig[open] summary::before { border-width: 0.6rem 0.45rem 0 0.45rem; border-color: currentColor transparent transparent transparent; }
+.row-orig-text { margin: 0 0 0.4rem; color: var(--c-text); }
 .pick-btn { min-width: 8rem; gap: 0.4rem; }
 .pick-btn.secondary { background-color: #fff; border-color: var(--c-primary); color: var(--c-primary-text); }
 .pick-btn.secondary:hover { background-color: var(--krds-color-light-primary-5); }
@@ -311,6 +326,7 @@ p { margin: 0 0 1.2rem; }
 .plan-msg { margin: 0.8rem 0 0; font-size: var(--fs-small); display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
 .plan-msg:empty { display: none; }
 .plan-msg .krds-btn { min-height: 4.4rem; height: auto; font-size: var(--fs-small); }
+.plan-msg .share-url { flex: 1 1 100%; width: 100%; min-height: 4.8rem; padding: 0 1.2rem; border: 1px solid var(--c-control); border-radius: 0.6rem; font-size: var(--fs-small); color: var(--c-text); background: #fff; }
 .contact { margin-top: 3.2rem; padding-top: 2.4rem; border-top: 2px solid var(--c-text); }
 .contact-list { list-style: none; margin: 1.6rem 0; padding: 0; border-top: 1px solid var(--c-line); }
 .contact-item { padding: 1.2rem 0; border-bottom: 1px solid var(--c-line); }

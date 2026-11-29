@@ -16,7 +16,7 @@
 
 <header class="site-head">
   <div class="wrap">
-    <p class="site-notice">한국체육산업개발 공공데이터 활용 경진대회 출품작입니다. 기관의 공식 서비스가 아닙니다.</p>
+    <p class="site-notice">공모전 출품작이에요. 기관 공식 서비스가 아니에요.</p>
     <h1 class="site-name"><a href="#find">아이 운동 강좌 찾기</a></h1>
   </div>
   <nav class="site-nav" aria-label="화면">
@@ -33,12 +33,15 @@
 </header>
 
 <main id="main" class="wrap">
-  <p id="loadError" class="load-error" hidden>자료를 불러오지 못했습니다. 이 폴더를 웹 서버로 열어 주세요(README 참고).</p>
+  <div id="loadError" class="load-error" role="alert" hidden>
+    <p>자료를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.</p>
+    <button type="button" class="krds-btn medium secondary" id="retryLoad">다시 시도</button>
+  </div>
 
   <!-- 화면 1 -->
   <section id="view-find" class="view" aria-labelledby="h-find">
     <h2 id="h-find" class="view-title" tabindex="-1">우리 아이 반 찾기</h2>
-    <p class="view-lead">월 수강료가 이용권 한도(10만 5천 원) 안인 아이 운동 반을 찾아요. 이용권으로 낼 수 있는지는 센터에 물어보세요.</p>
+    <p class="view-lead">송파·일산·분당 공공 스포츠센터 4곳에서 월 수강료가 이용권 한도(10만 5천 원) 안인 아이 운동 반을 찾아요.</p>
 
     <section class="planbar" id="planBar" aria-label="담은 반 요약" hidden>
       <div class="wrap planbar-inner">
@@ -57,16 +60,16 @@
           <div class="krds-check-area chip-group" id="ageChips"></div>
         </fieldset>
         <fieldset>
+          <legend>가까운 센터 <span class="legend-sub">여러 개 고를 수 있어요</span></legend>
+          <div class="krds-check-area chip-group chip-grid" id="centerChips"></div>
+        </fieldset>
+        <fieldset>
           <legend>종목 <span class="legend-sub">여러 개 고를 수 있어요</span></legend>
           <div class="krds-check-area chip-group" id="sportChips"></div>
         </fieldset>
         <fieldset>
           <legend>데려다 줄 수 있는 때 <span class="legend-sub">여러 개 고를 수 있어요</span></legend>
           <div class="krds-check-area chip-group" id="whenChips"></div>
-        </fieldset>
-        <fieldset>
-          <legend>가까운 센터 <span class="legend-sub">여러 개 고를 수 있어요</span></legend>
-          <div class="krds-check-area chip-group chip-grid" id="centerChips"></div>
         </fieldset>
       </form>
 
@@ -88,8 +91,9 @@
             </div>
           </div>
         </div>
-        <p class="results-note">정원은 모집 인원이에요. 남은 자리는 센터에 물어보세요.</p>
+        <p class="results-note" id="resultsNote"></p>
         <p class="results-extra" id="resultsExtra" hidden></p>
+        <p class="results-extra" id="agePartial" hidden></p>
 
         <details class="swim-help" id="swimHelp" hidden>
           <summary>수영 반 단계 고르는 법</summary>
@@ -190,17 +194,17 @@
         <li><strong>아이 반 고르기.</strong> 원자료의 대상 칸이 유아·어린이·청소년이면 그대로 씁니다. 대상 칸이 비었거나 "성인남여및청소년"이면 강좌명에 유아·키즈·어린이·초등·쥬니어·방학·청소년·중학 같은 낱말이 있을 때 아이 반으로 봅니다. 지금 보이는 반 가운데 이렇게 강좌명으로 고른 반은 <span id="estCount" class="num"></span>개이고, 반 찾기 화면에 "센터에 확인"을 붙였습니다.</li>
         <li><strong>자유이용 요일 따로 두기.</strong> 요일 칸의 "(토)", 강좌명의 "(토.자유수영)", "토일자유"는 당월 회원이 그날 자유수영·자유이용을 할 수 있다는 표시입니다. 수업 요일로 세지 않고 "토요일 자유수영 포함"처럼 따로 적었습니다.</li>
         <li><strong>뺀 것.</strong> 자유이용권, 교재비·간식비 항목, 학교 단체 계약 반, 폐강 표시 반, 운동이 아닌 유아 특강(한글·영어·미술·독서·클레이아트·종일반 <span id="nonSportCount" class="num"></span>개).</li>
-        <li><strong>나이 구간.</strong> 강좌명의 출생 연도("19~14년생"), 학년("초등1~3학년"), 나이("5~7세")를 먼저 읽고, 없으면 센터 요금 안내의 대상을 씁니다. 둘 다 없으면 대상 칸을 씁니다. 그래도 나이를 정할 수 없으면 "나이는 센터에 확인"으로 두고, 나이를 고르면 목록에서 뺍니다(<span id="ageUnknown" class="num"></span>개). 출생 연도는 그해 학년으로 바꿔 보여 줍니다.</li>
+        <li><strong>나이 구간.</strong> 강좌명의 출생 연도("19~14년생"), 학년("초등1~3학년"), 나이("5~7세")를 먼저 읽고, 없으면 센터 요금 안내의 대상을 씁니다. 둘 다 없으면 대상 칸을 씁니다. 그래도 나이를 정할 수 없으면 "나이는 센터에 확인"으로 두고, 나이를 고르면 목록에서 뺍니다(<span id="ageUnknown" class="num"></span>개). 출생 연도는 그해 학년으로 바꿔 보여 줍니다. 고른 나이 구간과 일부만 겹치는 반(예: 초등 1~3학년을 골랐을 때 "초등 3학년 이상")도 목록에 남기고, 반 찾기 화면에서 그 반의 대상을 "대상:"을 붙여 진하게 보입니다.</li>
         <li><strong>자료 기준 월.</strong> 센터마다 파일 수정일이 속한 달까지 가운데 50행 이상 올라온 가장 최근 달입니다. 그 뒤 달은 미리 올라온 일부라 쓰지 않았습니다.</li>
         <li><strong>종목 묶기(화면 표시만).</strong> 수영, 수영단기속성, 수영소수정예는 "수영"으로 묶어 고릅니다. 방학 특강과 유아 특강은 강좌명에 적힌 종목으로 나눕니다. 자료 값은 바꾸지 않았습니다.</li>
-        <li><strong>반 이름 줄이기(화면 표시만).</strong> 강좌명 앞 번호와 강좌명 속 시각, 요일, 출생 연도, 레인 번호는 반 한 줄의 다른 칸에 이미 있어서 화면 이름에서 뺍니다. 종목이 이름에 없으면 앞에 붙입니다. 원래 강좌명은 반마다 "센터 표기"로 그대로 보여 줍니다.</li>
+        <li><strong>반 이름 줄이기(화면 표시만).</strong> 강좌명 앞 번호와 강좌명 속 시각, 요일, 출생 연도, 레인 번호는 반 한 줄의 다른 칸에 이미 있어서 화면 이름에서 뺍니다. 종목이 이름에 없으면 앞에 붙입니다. 원래 강좌명은 반마다 접어 둔 "센터 표기 보기"를 펼치면 그대로 볼 수 있습니다.</li>
       </ol>
     </section>
 
     <section aria-labelledby="n3">
       <h3 id="n3" class="sub-title">3. 자료로 알 수 없는 것</h3>
       <ul class="plain-list">
-        <li><strong>정원은 남은 자리가 아닙니다.</strong> 자료에는 모집 인원만 있고 등록 인원, 대기 인원이 없습니다. 자리가 있는지는 센터에 물어야 합니다.</li>
+        <li><strong>모집 인원은 남은 자리가 아닙니다.</strong> 자료에는 정원(모집 인원)만 있고 등록 인원, 대기 인원이 없습니다. 자리가 있는지는 센터에 물어야 합니다.</li>
         <li><strong>강좌 단위 이용권 등록은 확인하지 못했습니다.</strong> 시설 단위 등록만 확인했습니다. 이용권 누리집의 강좌 목록은 신청 기간에만 열리고 로그인이 필요합니다. 그래서 "월 10만 5천 원 이하"는 금액 비교일 뿐 결제 가능 표시가 아닙니다.</li>
         <li><strong>자료가 몇 달 늦습니다.</strong> 포털 파일은 연 1회 또는 반기 1회 갱신됩니다. 올림픽공원스포츠센터는 2026년 1월 기록이 가장 최근입니다. 반, 시각, 금액은 달마다 바뀔 수 있습니다.</li>
         <li><strong>이용권 결제 방식.</strong> 이용권 누리집 연혁에 "3개월 당 31만 5천 원 결제 한도"로 바뀌었다는 문구가 있습니다. 이 사이트는 월 수강료만 한도와 비교합니다.</li>
@@ -251,7 +255,7 @@
 <footer class="site-foot">
   <div class="wrap">
     <p>아이 운동 강좌 찾기는 한국체육산업개발 공공데이터 활용 경진대회 출품작이며 기관의 공식 서비스가 아닙니다. 신청과 결제는 각 센터와 스포츠강좌이용권 누리집에서 하세요.</p>
-    <p>자료 출처: 한국체육산업개발 강좌정보(공공데이터포털 15101610, 15110953, 15114776, 15118652), 이용허락범위 제한 없음. 화면 파일 만든 날 <span id="genDate" class="num"></span>.</p>
+    <p>자료 출처: 한국체육산업개발 강좌정보(공공데이터포털 15101610, 15110953, 15114776, 15118652), 이용허락범위 제한 없음.<span id="genDateWrap" hidden> 화면 파일 만든 날 <span id="genDate" class="num"></span>.</span></p>
     <p>이 화면은 행정안전부에서 2024년 작성하여 공공누리 제1유형으로 개방한 '범정부 UI/UX 디자인시스템(KRDS)'을 이용했습니다. KRDS는 <a href="https://www.krds.go.kr" target="_blank" rel="noopener" title="새 창 열림">www.krds.go.kr<span class="visually-hidden">(새 창)</span></a>에서 무료로 받을 수 있습니다. 서체는 Pretendard GOV(SIL Open Font License 1.1)입니다.</p>
   </div>
 </footer>

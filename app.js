@@ -12,6 +12,8 @@
   var CENTER_ORDER = ['swim', 'olsc', 'ilsan', 'bundang'];
   // 공공데이터포털에 올라간 데이터 이름 그대로
   var PORTAL_NAME = { swim: '올림픽수영장 강좌정보', olsc: '올림픽스포츠센터 강좌정보', ilsan: '일산스포츠센터 강좌정보', bundang: '분당스포츠센터 강좌정보' };
+  // 결과 위 자료 시점에만 쓰는 짧은 센터 이름
+  var TAIL_NAME = { swim: '올림픽수영장', olsc: '올림픽공원', ilsan: '일산', bundang: '분당' };
   var VIEW_TITLE = { find: '우리 아이 반 찾기', plan: '담은 반', note: '자료 설명' };
   var AGE_OPTIONS = [
     { v: 'all', label: '전체' },
@@ -80,6 +82,17 @@
   function timeText(c) {
     return daysText(c.days) + ' ' + (c.start ? c.start + '~' + (c.end || '') : '시각 미기재');
   }
+  // 화면 낭독용 시작 시각: "16:00" → "16시", "16:30" → "16시 30분"
+  function startSpoken(c) {
+    if (!c.start) return '';
+    var p = c.start.split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    return h + '시' + (m ? ' ' + m + '분' : '');
+  }
+  // 이름이 같은 반을 낭독으로 구분하는 꼬리: "올림픽수영장, 화·목 16시"
+  function slotSpoken(c) {
+    var t = daysText(c.days), s = startSpoken(c);
+    return center(c.center).name + ', ' + t + (s ? ' ' + s : '');
+  }
   function toMin(t) {
     if (!t) return null;
     var p = t.split(':');
@@ -105,12 +118,13 @@
     return a;
   }
   // 센터 전화 단추: 보이는 글자(번호)로 이름이 시작하게 하고, 센터 이름은 낭독용으로 뒤에 붙인다
-  function telButton(cm, prefix, cls) {
+  // more: 반 한 줄에서 같은 센터의 다른 반과 구분하는 낭독용 꼬리
+  function telButton(cm, prefix, cls, more) {
     var a = el('a', cls || 'krds-btn small tertiary tel-btn');
     a.href = telHref(cm.phone);
     a.appendChild(icon('ico-call'));
     a.appendChild(document.createTextNode((prefix || '') + phoneShown(cm.phone)));
-    a.appendChild(el('span', 'visually-hidden', ' ' + cm.name + '에 전화'));
+    a.appendChild(el('span', 'visually-hidden', ' ' + cm.name + '에 전화' + (more || '')));
     return a;
   }
   function mapLink(cm) {
@@ -253,6 +267,30 @@
   function openCourses() { return data.courses.filter(function (c) { return !c.ended; }); }
   function endedCourses() { return data.courses.filter(function (c) { return c.ended; }); }
 
+  /* ---------- 나이 구간과 반 대상 ---------- */
+  // 학년으로 센 범위: 0 이하 유아(5세 = -2, 7세 = 0), 1~6 초등, 7~9 중, 10~12 고
+  var AGE_SPAN = { infant: [-2, 0], low: [1, 3], high: [4, 6], teen: [7, 12] };
+  function gradeOf(k, n) { return (k === '중' ? 6 : k === '고' ? 9 : 0) + parseInt(n, 10); }
+  // 반에 적힌 대상(age_text)을 학년 범위로. 범위를 알 수 없으면 null(안내하지 않음)
+  function gradeSpan(c) {
+    var t = String(c.age_text || ''), m;
+    if ((m = t.match(/기준 (초|중|고)(\d)~(초|중|고)(\d)\)/))) return [gradeOf(m[1], m[2]), gradeOf(m[3], m[4])];
+    if ((m = t.match(/기준 유아~(초|중|고)(\d)\)/))) return [-2, gradeOf(m[1], m[2])];
+    if ((m = t.match(/^초등 (\d)학년~중학교 (\d)학년$/))) return [+m[1], 6 + +m[2]];
+    if ((m = t.match(/^초등 (\d)~(\d)학년$/))) return [+m[1], +m[2]];
+    if ((m = t.match(/^초등 (\d)학년 이상$/))) return [+m[1], 12];
+    if (t === '초등학생') return [1, 6];
+    if (t === '초등학생~중학생') return [1, 9];
+    if ((m = t.match(/^(\d)~(\d)세$/))) return [+m[1] - 7, +m[2] - 7];
+    return null;
+  }
+  // 고른 나이 구간의 일부만 받는 반: 결과에는 그대로 두고 대상 표기를 강조한다
+  function agePartial(c) {
+    if (state.age === 'all' || !c.ages.length) return false;
+    var r = gradeSpan(c), b = AGE_SPAN[state.age];
+    return !!(r && b && (r[0] > b[0] || r[1] < b[1]));
+  }
+
   /* ---------- 반 한 줄 ---------- */
   function ageLine(c) {
     if (!c.ages.length) return '나이는 센터에 확인';
@@ -266,7 +304,7 @@
     btn.textContent = '';
     if (picked) btn.appendChild(icon('i-check'));
     btn.appendChild(document.createTextNode(picked ? '담았어요' : '담기'));
-    btn.appendChild(el('span', 'visually-hidden', ': ' + displayName(c) + (picked ? ' (누르면 빼요)' : '')));
+    btn.appendChild(el('span', 'visually-hidden', ': ' + displayName(c) + ', ' + slotSpoken(c) + (picked ? ' (누르면 빼요)' : '')));
   }
   function row(c, opts) {
     opts = opts || {};
@@ -292,9 +330,10 @@
     li.appendChild(when);
 
     var meta = el('p', 'row-meta');
-    [cm.name, ageLine(c), '정원 ' + (c.capacity != null ? c.capacity + '명' : '미기재')].forEach(function (t, i) {
+    var partial = !opts.inPlan && agePartial(c);
+    [cm.name, (partial ? '대상: ' : '') + ageLine(c), '모집 ' + (c.capacity != null ? c.capacity + '명' : '인원 미기재')].forEach(function (t, i) {
       if (i) meta.appendChild(el('span', 'visually-hidden', ', '));
-      meta.appendChild(el('span', 'row-meta-item', t));
+      meta.appendChild(el('span', 'row-meta-item' + (i === 1 ? ' row-age' + (partial ? ' is-partial' : '') : ''), t));
     });
     li.appendChild(meta);
 
@@ -313,14 +352,22 @@
       f.appendChild(document.createTextNode(wa(displayName(o.other)) + ' ' + o.days.join('·') + '요일 시간이 겹쳐요'));
       li.appendChild(f);
     });
-    if (displayName(c) !== c.name) li.appendChild(el('p', 'row-orig', '센터 표기: ' + c.name));
+    // 원래 강좌명은 접어 둔다(펼치면 센터가 쓴 이름 그대로)
+    if (displayName(c) !== c.name) {
+      var orig = el('details', 'row-orig');
+      var sm = el('summary', null, '센터 표기 보기');
+      sm.appendChild(el('span', 'visually-hidden', ': ' + displayName(c)));
+      orig.appendChild(sm);
+      orig.appendChild(el('p', 'row-orig-text', c.name));
+      li.appendChild(orig);
+    }
 
     if (!opts.past && !c.ended) {
       var act = el('div', 'row-act');
       if (opts.inPlan) {
         var rm = el('button', 'krds-btn small tertiary', '빼기');
         rm.type = 'button';
-        rm.appendChild(el('span', 'visually-hidden', ': ' + displayName(c)));
+        rm.appendChild(el('span', 'visually-hidden', ': ' + displayName(c) + ', ' + slotSpoken(c)));
         rm.addEventListener('click', function () { removeFromPlan(c.id); });
         act.appendChild(rm);
       } else {
@@ -330,7 +377,7 @@
         btn.addEventListener('click', function () { togglePlan(c.id, btn); });
         act.appendChild(btn);
       }
-      act.appendChild(telButton(cm));
+      act.appendChild(telButton(cm, null, null, ': ' + displayName(c) + ', ' + daysText(c.days) + (c.start ? ' ' + startSpoken(c) : '') + ' 반'));
       li.appendChild(act);
     }
     return li;
@@ -492,6 +539,12 @@
     count.appendChild(el('strong', 'num', String(list.length)));
     count.appendChild(document.createTextNode('개'));
 
+    renderResultsNote();
+    var partialN = list.filter(agePartial).length;
+    var ap = $('agePartial');
+    ap.hidden = !partialN;
+    ap.textContent = partialN ? '고른 나이의 일부만 받는 반도 있어요. 반에 적힌 대상 ' + (state.age === 'infant' ? '나이를' : '학년을') + ' 확인하세요.' : '';
+
     var extra = $('resultsExtra');
     extra.textContent = '';
     extra.hidden = !unknownAge;
@@ -553,13 +606,22 @@
     if (first) first.querySelector('.row-name').focus();
   }
 
+  // 결과 위: 고른 센터(안 고르면 네 곳)의 자료 시점과 센터에 확인할 것. 목록 아래에는 센터별 시점
   function renderResultsNote() {
     var m = data.meta.centers;
-    var p = $('resultsSrc');
-    var oldest = CENTER_ORDER.slice().sort(function (a, b) { return m[a].snapshot_month < m[b].snapshot_month ? -1 : 1; })[0];
-    p.textContent = '자료 기준: ' + CENTER_ORDER.map(function (id) {
+    var ids = state.centers.length ? CENTER_ORDER.filter(function (id) { return state.centers.indexOf(id) >= 0; }) : CENTER_ORDER;
+    var months = ids.map(function (id) { return m[id].snapshot_month; }).sort();
+    var lo = months[0], hi = months[months.length - 1], when;
+    if (lo === hi) when = monthKo(lo);
+    else if (lo.slice(0, 4) === hi.slice(0, 4)) when = lo.slice(0, 4) + '년 ' + parseInt(lo.slice(5, 7), 10) + '~' + parseInt(hi.slice(5, 7), 10) + '월';
+    else when = monthKo(lo) + '~' + monthKo(hi);
+    var oldest = ids.filter(function (id) { return m[id].snapshot_month === lo; });
+    // 고른 센터끼리 달이 다르면 가장 오래된 곳을 짧은 이름으로 붙인다
+    var tail = lo !== hi && state.centers.length && oldest.length === 1 ? '(' + TAIL_NAME[oldest[0]] + ' ' + parseInt(lo.slice(5, 7), 10) + '월)' : '';
+    $('resultsNote').textContent = when + tail + ' 공개 자료예요. 지금도 열리는지, 수강료와 이용권 결제는 센터에 물어보세요.';
+    $('resultsSrc').textContent = '센터별 자료 시점: ' + ids.map(function (id) {
       return m[id].name + ' ' + monthKo(m[id].snapshot_month);
-    }).join(', ') + '. ' + m[oldest].name + ' 자료가 가장 오래돼 지금 시간표와 다를 수 있어요.';
+    }).join(', ') + '.';
   }
 
   /* ---------- 담기 ---------- */
@@ -775,7 +837,7 @@
     var ask = $('askList');
     ask.textContent = '';
     ask.appendChild(el('li', null, (items.length === 1 ? '"' + displayName(items[0]) + '" 반을' : '이 반을') + ' 스포츠강좌이용권으로 낼 수 있나요?'));
-    ask.appendChild(el('li', null, '지금 자리가 남아 있나요? (자료의 정원은 모집 인원이에요.)'));
+    ask.appendChild(el('li', null, '지금 자리가 남아 있나요? (자료에는 모집 인원만 있어요.)'));
     if (items.length > 1) {
       var li3 = el('li', null, '이용권 하나로 같은 달에 두 반 이상을 낼 수 있나요? ');
       var q = el('span', 'ask-note');
@@ -1000,6 +1062,7 @@
       links.appendChild(extLink('https://www.data.go.kr/data/' + c.portal_id + '/fileData.do', PORTAL_NAME[id] + ' ' + c.portal_id));
     });
     $('genDate').textContent = m.generated_at;
+    $('genDateWrap').hidden = !m.generated_at;
   }
 
   /* ---------- 화면 전환과 주소 ---------- */
@@ -1071,7 +1134,6 @@
     loadPlan();
     buildChips();
     syncInputs();
-    renderResultsNote();
     // 공유 링크(pick)는 담은 반으로 옮겼으니 주소에서 뺀다. 찾기 조건은 주소에 남긴다
     writeQuery();
     // 새로 고침해도 펼친 목록과 보던 자리를 되살린다
@@ -1089,11 +1151,22 @@
       var url = shareUrl();
       var msg = $('shareMsg');
       undoPlan = null;
+      // 복사를 못 하면 주소를 칸에 넣고 골라 두어, 직접 복사할 수 있게 한다
+      function fallback() {
+        msg.textContent = '';
+        msg.appendChild(el('span', null, '링크를 복사하지 못했어요. 아래 주소를 직접 복사해 주세요.'));
+        var inp = el('input', 'krds-input share-url');
+        inp.type = 'text'; inp.readOnly = true; inp.value = url; inp.id = 'shareUrl';
+        inp.setAttribute('aria-label', '이 계획 링크');
+        inp.addEventListener('focus', function () { inp.select(); });
+        msg.appendChild(inp);
+        inp.focus();
+        inp.select();
+      }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(function () { msg.textContent = '링크를 복사했어요. 이 링크를 열면 담은 반이 그대로 보여요.'; announce('링크를 복사했어요.'); },
-          function () { msg.textContent = url; });
+        navigator.clipboard.writeText(url).then(function () { msg.textContent = '링크를 복사했어요. 이 링크를 열면 담은 반이 그대로 보여요.'; announce('링크를 복사했어요.'); }, fallback);
       } else {
-        msg.textContent = url;
+        fallback();
       }
     });
     $('clearPlan').addEventListener('click', clearPlan);
@@ -1122,12 +1195,27 @@
   }
 
   if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
-  fetch(DATA_URL)
-    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(init)
-    .catch(function (e) {
-      if (window.console) console.error(e);
-      $('loadError').hidden = false;
-      route();
-    });
+  // 자료를 못 받으면 안내와 "다시 시도" 단추만 보인다(init은 받은 뒤 한 번만)
+  var retried = false, loading = false;
+  function load() {
+    loading = true;
+    fetch(DATA_URL)
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (json) {
+        loading = false;
+        document.documentElement.classList.remove('load-failed');
+        $('loadError').hidden = true;
+        init(json);
+        if (retried) { var h = $('h-' + currentRoute); if (h) h.focus(); }
+      }, function (e) {
+        loading = false;
+        if (window.console) console.error(e);
+        document.documentElement.classList.add('load-failed');
+        $('loadError').hidden = false;
+        if (retried) { $('retryLoad').focus(); announce('아직 자료를 불러오지 못했어요.'); }
+        route();
+      });
+  }
+  $('retryLoad').addEventListener('click', function () { if (loading) return; retried = true; load(); });
+  load();
 })();
