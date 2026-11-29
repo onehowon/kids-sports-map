@@ -1,19 +1,18 @@
-/* 아이 운동 강좌 지도: 정적 페이지 스크립트(빌드 도구 없음) */
+/* 아이 운동 강좌 찾기: 정적 페이지 스크립트(빌드 도구 없음) */
 (function () {
   'use strict';
 
   var DATA_URL = 'data/kids_now.json';
   var PLAN_KEY = 'kidsPlan.v1';
-  var SITE = '아이 운동 강좌 지도';
+  var VIEW_KEY = 'kidsFindView.v1';
+  var SITE = '아이 운동 강좌 찾기';
+  var PAGE = 20;
   var WEEKDAYS = ['월', '화', '수', '목', '금'];
   var ALL_DAYS = ['월', '화', '수', '목', '금', '토', '일'];
   var CENTER_ORDER = ['swim', 'olsc', 'ilsan', 'bundang'];
-  var SHORT_NAME = { swim: '올림픽수영장', olsc: '올림픽공원스포츠센터', ilsan: '일산', bundang: '분당' };
-  // 반 한 줄에 쓰는 센터 이름(포털 데이터 이름과 같은 꼴로 짧게)
-  var ROW_NAME = { swim: '올림픽수영장', olsc: '올림픽공원스포츠센터', ilsan: '일산스포츠센터', bundang: '분당스포츠센터' };
   // 공공데이터포털에 올라간 데이터 이름 그대로
   var PORTAL_NAME = { swim: '올림픽수영장 강좌정보', olsc: '올림픽스포츠센터 강좌정보', ilsan: '일산스포츠센터 강좌정보', bundang: '분당스포츠센터 강좌정보' };
-  var VIEW_TITLE = { find: '우리 아이 반 찾기', plan: '한도 안에서 짜 보기', note: '데이터 노트' };
+  var VIEW_TITLE = { find: '우리 아이 반 찾기', plan: '담은 반', note: '자료 설명' };
   var AGE_OPTIONS = [
     { v: 'all', label: '전체' },
     { v: 'infant', label: '유아', small: '5~7세' },
@@ -32,8 +31,7 @@
   var WHEN_OPTIONS = [
     { v: 'after', label: '평일 하교 뒤', small: '15시부터' },
     { v: 'weekend', label: '토·일' },
-    { v: 'day', label: '평일 낮', small: '15시 전' },
-    { v: 'vacation', label: '지난 방학 특강', small: '기록만' }
+    { v: 'day', label: '평일 낮', small: '15시 전' }
   ];
 
   var data = null;
@@ -42,8 +40,14 @@
   var state = { age: 'all', sports: [], when: [], centers: [], limitOnly: true, sort: 'time' };
   var plan = [];
   var undoPlan = null;
+  var pendingShare = null;   // 공유 링크로 받은 반(받는 사람이 이미 담은 반이 있을 때 고르게 함)
   var currentRoute = null;
   var findScrollY = 0;
+  var shown = PAGE;          // 반 찾기 목록에 지금 그린 수
+  var findList = [];
+  var pastOpen = false;
+  var wideMQ = window.matchMedia('(min-width: 960px)');
+  var shortMQ = window.matchMedia('(max-height: 28em)');
 
   /* ---------- 작은 도우미 ---------- */
   function $(id) { return document.getElementById(id); }
@@ -53,6 +57,7 @@
     if (text != null) n.textContent = text;
     return n;
   }
+  function icon(cls) { var i = el('i', 'svg-icon ' + cls); i.setAttribute('aria-hidden', 'true'); return i; }
   function won(n) { return n == null ? '금액 없음' : n.toLocaleString('ko-KR') + '원'; }
   function korWon(n) {
     // 105000 → "10만 5천 원"
@@ -82,13 +87,15 @@
   }
   function storageGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function storageSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* 저장 불가 환경 */ } }
+  function sessionGet(k) { try { return JSON.parse(window.sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function sessionSet(k, v) { try { window.sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 저장 불가 환경 */ } }
   function announce(msg) {
     var s = $('srStatus');
     s.textContent = '';
     window.setTimeout(function () { s.textContent = msg; }, 30);
   }
   function telHref(phone) { return 'tel:' + String(phone).replace(/\(.*\)/, '').replace(/[^0-9]/g, ''); }
-  function phoneSpoken(phone) { return String(phone).replace('(', ' ').replace(')', ''); }
+  function phoneShown(phone) { return String(phone).replace('(', ' ('); }
   // 새 창 링크: 제목 속성과 화면 낭독용 "(새 창)"을 함께 붙인다
   function extLink(href, text, cls) {
     var a = el('a', cls || null);
@@ -97,20 +104,32 @@
     a.appendChild(el('span', 'visually-hidden', '(새 창)'));
     return a;
   }
-  function telLink(c, label, cls) {
-    var a = el('a', cls || 'krds-btn small text tel-link');
-    a.href = telHref(c.phone);
-    var ico = el('i', 'svg-icon ico-call');
-    ico.setAttribute('aria-hidden', 'true');
-    a.appendChild(ico);
-    a.appendChild(document.createTextNode(label));
-    a.setAttribute('aria-label', label + ': ' + c.name + ' ' + phoneSpoken(c.phone));
+  // 센터 전화 단추: 보이는 글자(번호)로 이름이 시작하게 하고, 센터 이름은 낭독용으로 뒤에 붙인다
+  function telButton(cm, prefix, cls) {
+    var a = el('a', cls || 'krds-btn small tertiary tel-btn');
+    a.href = telHref(cm.phone);
+    a.appendChild(icon('ico-call'));
+    a.appendChild(document.createTextNode((prefix || '') + phoneShown(cm.phone)));
+    a.appendChild(el('span', 'visually-hidden', ' ' + cm.name + '에 전화'));
     return a;
+  }
+  function mapLink(cm) {
+    return extLink('https://map.naver.com/p/search/' + encodeURIComponent(cm.name), '지도에서 위치 보기', 'krds-btn small text');
+  }
+  // 긴 센터 이름은 "스포츠센터" 앞에서 줄을 바꿀 수 있게
+  function centerNameNode(name) {
+    var f = document.createDocumentFragment();
+    var i = name.indexOf('스포츠센터');
+    if (i > 0) {
+      f.appendChild(document.createTextNode(name.slice(0, i)));
+      f.appendChild(document.createElement('wbr'));
+      f.appendChild(document.createTextNode(name.slice(i)));
+    } else f.appendChild(document.createTextNode(name));
+    return f;
   }
 
   function whenOf(c) {
     var out = [];
-    if (c.vacation) { out.push('vacation'); return out; }
     var wk = c.days.some(function (d) { return WEEKDAYS.indexOf(d) >= 0; });
     var we = c.days.indexOf('토') >= 0 || c.days.indexOf('일') >= 0;
     if (wk && c.hour != null && c.hour >= 15) out.push('after');
@@ -138,20 +157,83 @@
     return g;
   }
   function center(id) { return data.meta.centers[id]; }
+  // 받침에 따라 "와/과"
+  function wa(word) {
+    var t = String(word).replace(/[\s)]+$/, '').replace(/\([^()]*$/, '').trim();
+    var ch = t.charAt(t.length - 1), code = ch.charCodeAt(0);
+    var bat;
+    if (code >= 0xac00 && code <= 0xd7a3) bat = (code - 0xac00) % 28 !== 0;
+    else if (/[0-9]/.test(ch)) bat = '0136781'.indexOf(ch) >= 0;
+    else bat = /[LMNlmn]/.test(ch);
+    return word + (bat ? '과' : '와');
+  }
+
+  /* ---------- 반 이름 다듬기(화면 표시만, 자료는 그대로) ---------- */
+  // 원래 강좌명에는 번호, 시각, 요일, 출생 연도, 레인이 섞여 있다. 이 값들은 반 한 줄의 다른 칸에 이미 있으므로
+  // 화면 이름에서는 빼고, 원래 이름은 "센터 표기"로 그대로 보여 준다.
+  var SPORT_WORD = { swim: /수영/, skate: /피겨|스피드|스케이트/, basket: /농구/, badminton: /배드민턴/, kendo: /검도/ };
+  var SPORT_LABEL = { swim: '수영', skate: '스케이트', basket: '농구', badminton: '배드민턴', kendo: '검도' };
+  var DAY_RUN = /^(?:[월화수목금토일](?:요일)?[.,·~]?)+$/;
+  function isAgeToken(p) { return /^초등[\d~중학년]*$/.test(p) || /^\d+~\d+세$/.test(p) || /^(오전|오후)$/.test(p) || /자유$/.test(p); }
+  function displayName(c) {
+    if (c._dn) return c._dn;
+    var s = String(c.name), prev;
+    do {
+      prev = s;
+      s = s.replace(/^\s*(?:\d{2}\.\s*|\((?:\d+월)?신설\)\s*|\(방특연계\)\s*|\(?\d차\)?\s*\/?\s*|\/\s*)/, '');
+    } while (s !== prev);
+    // 방학 특강의 "/월~금/7.27~8.14/15회/19년~11년생" 꼬리
+    s = s.split('/').filter(function (seg) {
+      var t = seg.trim();
+      return t && !DAY_RUN.test(t) && !/^\d{1,2}\.\d{1,2}~\d{1,2}\.\d{1,2}$/.test(t) && !/^\d+회$/.test(t) && !/^\d{2}년?생?~\d{2}년생?$/.test(t);
+    }).join(' ');
+    s = s.replace(/[\[(]?\s*\d{2}년?생?\s*~\s*\d{2}년생?\s*[\])]?/g, ' ');
+    s = s.replace(/\((?:메인풀|보조풀)[^)]*\)/g, ' ').replace(/\[할인없음\]/g, ' ');
+    s = s.replace(/\d{1,2}:\d{2}\s*~\s*\d{1,2}:\d{2}/g, ' ').replace(/\d{4}-\d{4}/g, ' ').replace(/\d{1,2}시/g, ' ');
+    // 오리발 요일: 수업 요일과 같으면 "오리발"만
+    s = s.replace(/[\/,]?\s*오리발\s*=?\s*([월화수목금토일](?:\s*,\s*[월화수목금토일])*)(?![가-힣])/g, function (m, d) {
+      var ds = d.replace(/[\s,]/g, '').split('');
+      var same = ds.length === c.days.length && ds.every(function (x) { return c.days.indexOf(x) >= 0; });
+      return same ? ' (오리발) ' : ' (오리발 ' + ds.join('·') + '요일) ';
+    });
+    // 괄호 속 꼬리표: 요일, 학년, 나이, 자유이용을 빼고 남은 말만
+    s = s.replace(/\(([^()]*)\)/g, function (m, inner) {
+      var parts = inner.split(/[.,]/).map(function (p) { return p.trim(); }).filter(function (p) {
+        return p && !DAY_RUN.test(p) && !isAgeToken(p);
+      }).map(function (p) { return p.replace(/^초등\d*~?(?=[가-힣])/, ''); });
+      if (parts.length === 1 && /^(초|중|상|초중|중상|초중상)급$/.test(parts[0])) return ' ' + parts[0] + ' ';
+      return parts.length ? ' (' + parts.join(', ') + ') ' : ' ';
+    });
+    // 괄호 밖 요일 묶음
+    s = s.replace(/\([^)]*\)|[^()]+/g, function (m) {
+      return m.charAt(0) === '(' ? m : m.replace(/(^|\s)(?:[월화수목금토일](?:요일)?[.,·~]?)+(?=$|[\s\[])/g, '$1');
+    });
+    s = s.replace(/방특/g, '방학 특강').replace(/배민/g, '배드민턴').replace(/스\.클라이밍/g, '스포츠클라이밍').replace(/중\.상급/g, '중·상급');
+    s = s.replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/([^\s(])\(/g, '$1 (').replace(/\s+/g, ' ')
+      .replace(/\s+([),])/g, '$1').replace(/\(\s+/g, '(').replace(/^[\s\/.,·-]+|[\s\/.,·-]+$/g, '');
+    var g = sportOf(c), outside = s.replace(/\([^)]*\)/g, '');
+    if (SPORT_WORD[g] && !SPORT_WORD[g].test(outside)) s = SPORT_LABEL[g] + ' ' + s;
+    if (c.sport === '수영단기속성' && !/단기/.test(s)) s = s.replace(/^수영/, '수영 단기속성');
+    s = s.trim();
+    if (s.length < 2) s = SPORT_LABEL[g] || c.name;
+    c._dn = s;
+    return s;
+  }
 
   /* ---------- 거르기 ---------- */
   // skip: 이 조건 하나만 빼고 셀 때(칩 옆 숫자, 결과 0개일 때 안내)
-  function matches(c, skip) {
+  function matches(c, skip, st) {
     skip = skip || {};
-    if (!skip.center && state.centers.length && state.centers.indexOf(c.center) < 0) return false;
+    st = st || state;
+    if (!skip.center && st.centers.length && st.centers.indexOf(c.center) < 0) return false;
     // 끝난 방학 특강·지난 기록은 담을 수 없는 기록이라 한도 조건을 걸지 않는다
-    if (!skip.limit && state.limitOnly && !c.ended && !c.record_months && !c.within_limit) return false;
+    if (!skip.limit && st.limitOnly && !c.ended && !c.record_months && !c.within_limit) return false;
     // 나이를 고르면 나이 자료가 없는 반은 뺀다
-    if (!skip.age && state.age !== 'all' && c.ages.indexOf(state.age) < 0) return false;
-    if (!skip.sport && state.sports.length && state.sports.indexOf(sportOf(c)) < 0) return false;
-    if (!skip.when && state.when.length) {
+    if (!skip.age && st.age !== 'all' && c.ages.indexOf(st.age) < 0) return false;
+    if (!skip.sport && st.sports.length && st.sports.indexOf(sportOf(c)) < 0) return false;
+    if (!skip.when && st.when.length) {
       var w = whenOf(c);
-      if (!state.when.some(function (x) { return w.indexOf(x) >= 0; })) return false;
+      if (!st.when.some(function (x) { return w.indexOf(x) >= 0; })) return false;
     }
     return true;
   }
@@ -179,26 +261,25 @@
     if (c.target_source === '추정') return t + ' (센터에 확인)';
     return t;
   }
-  function setPickButton(btn, picked) {
-    btn.setAttribute('aria-pressed', picked ? 'true' : 'false');
-    btn.className = 'krds-btn small pick-btn ' + (picked ? 'primary is-on' : 'secondary');
+  function setPickButton(btn, c, picked) {
+    btn.className = 'krds-btn small pick-btn ' + (picked ? 'tertiary is-on' : 'secondary');
     btn.textContent = '';
-    if (picked) {
-      var ico = el('i', 'svg-icon i-check');
-      ico.setAttribute('aria-hidden', 'true');
-      btn.appendChild(ico);
-    }
+    if (picked) btn.appendChild(icon('i-check'));
     btn.appendChild(document.createTextNode(picked ? '담았어요' : '담기'));
+    btn.appendChild(el('span', 'visually-hidden', ': ' + displayName(c) + (picked ? ' (누르면 빼요)' : '')));
   }
   function row(c, opts) {
     opts = opts || {};
     var picked = plan.indexOf(c.id) >= 0;
     var li = el('li', 'row' + (picked && !opts.inPlan ? ' is-picked' : ''));
     li.setAttribute('data-id', c.id);
+    li.setAttribute('data-name', c.name);
     var cm = center(c.center);
 
     var head = el('div', 'row-head');
-    head.appendChild(el(opts.hl || 'h3', 'row-name', c.name));
+    var h = el(opts.hl || 'h3', 'row-name', displayName(c));
+    h.tabIndex = -1;
+    head.appendChild(h);
     var fee = el('p', 'row-fee');
     fee.appendChild(el('span', 'row-fee-label', c.vacation ? '특강 전체 ' : '월 '));
     fee.appendChild(el('span', 'num', won(c.fee)));
@@ -211,41 +292,45 @@
     li.appendChild(when);
 
     var meta = el('p', 'row-meta');
-    [ROW_NAME[c.center], ageLine(c), '정원 ' + (c.capacity != null ? c.capacity + '명' : '미기재')].forEach(function (t, i) {
+    [cm.name, ageLine(c), '정원 ' + (c.capacity != null ? c.capacity + '명' : '미기재')].forEach(function (t, i) {
       if (i) meta.appendChild(el('span', 'visually-hidden', ', '));
       meta.appendChild(el('span', 'row-meta-item', t));
     });
     li.appendChild(meta);
 
-    // 표시는 예외에만: 한도를 넘는 반, 특강 금액 안내
+    // 표시는 예외에만: 한도를 넘는 반, 특강 금액 안내, 시간 겹침
     if (!c.vacation && !c.within_limit && c.fee != null) {
       var over = el('p', 'row-flag is-over');
-      var oi = el('i', 'svg-icon i-warning');
-      oi.setAttribute('aria-hidden', 'true');
-      over.appendChild(oi);
+      over.appendChild(icon('i-warning'));
       over.appendChild(document.createTextNode('한도보다 ' + korWon(c.fee - LIMIT) + ' 많음'));
       li.appendChild(over);
     }
     if (c.vacation && c.fee_note) li.appendChild(el('p', 'row-flag', c.fee_note));
     if (opts.past) li.appendChild(el('p', 'row-flag', (c.record_months || []).map(monthKo).join(', ') + '에 열린 반'));
+    (opts.clashes || []).forEach(function (o) {
+      var f = el('p', 'row-flag is-over');
+      f.appendChild(icon('ico-error-fill'));
+      f.appendChild(document.createTextNode(wa(displayName(o.other)) + ' ' + o.days.join('·') + '요일 시간이 겹쳐요'));
+      li.appendChild(f);
+    });
+    if (displayName(c) !== c.name) li.appendChild(el('p', 'row-orig', '센터 표기: ' + c.name));
 
     if (!opts.past && !c.ended) {
       var act = el('div', 'row-act');
       if (opts.inPlan) {
         var rm = el('button', 'krds-btn small tertiary', '빼기');
         rm.type = 'button';
-        rm.setAttribute('aria-label', '빼기: ' + c.name);
+        rm.appendChild(el('span', 'visually-hidden', ': ' + displayName(c)));
         rm.addEventListener('click', function () { removeFromPlan(c.id); });
         act.appendChild(rm);
       } else {
         var btn = el('button');
         btn.type = 'button';
-        btn.setAttribute('aria-label', '담기: ' + c.name);
-        setPickButton(btn, picked);
+        setPickButton(btn, c, picked);
         btn.addEventListener('click', function () { togglePlan(c.id, btn); });
         act.appendChild(btn);
       }
-      act.appendChild(telLink(cm, '이용권 되는지 전화로 묻기'));
+      act.appendChild(telButton(cm));
       li.appendChild(act);
     }
     return li;
@@ -261,11 +346,15 @@
     inp.addEventListener('change', onChange);
     var lab = el('label', 'krds-form-chip-outline');
     lab.htmlFor = id;
-    lab.appendChild(el('span', 'chip-label', label));
+    var l = el('span', 'chip-label');
+    if (typeof label === 'string') l.textContent = label; else l.appendChild(label);
+    lab.appendChild(l);
     if (small) lab.appendChild(el('span', 'chip-sub', small));
     var n = el('span', 'chip-n num');
     n.setAttribute('data-chip-n', name + ':' + value);
     lab.appendChild(n);
+    // 숨긴 입력칸 대신 보이는 칩 전체가 막대 뒤에 가리지 않게
+    inp.addEventListener('focus', function () { lab.scrollIntoView({ block: 'nearest' }); });
     wrap.appendChild(inp); wrap.appendChild(lab);
     return wrap;
   }
@@ -296,7 +385,7 @@
     var cBox = $('centerChips');
     CENTER_ORDER.forEach(function (id) {
       var c = center(id);
-      cBox.appendChild(chip('checkbox', 'center', id, c.name, c.area, state.centers.indexOf(id) >= 0, function (ev) {
+      cBox.appendChild(chip('checkbox', 'center', id, centerNameNode(c.name), c.area, state.centers.indexOf(id) >= 0, function (ev) {
         toggleIn(state.centers, id, ev.target.checked); onFilter();
       }));
     });
@@ -317,95 +406,84 @@
     $('sortBy').value = state.sort;
   }
   function onFilter() {
+    shown = PAGE;
     writeQuery();
     renderFind();
   }
 
   // 칩 옆 숫자: 다른 조건은 그대로 두고 그 칩을 골랐을 때 나오는 반 수
+  function chipCount(dim, v) {
+    var open = openCourses();
+    return open.filter(function (c) {
+      if (!matches(c, (function () { var o = {}; o[dim] = 1; return o; })())) return false;
+      if (dim === 'age') return v === 'all' || c.ages.indexOf(v) >= 0;
+      if (dim === 'sport') return sportOf(c) === v;
+      if (dim === 'when') return whenOf(c).indexOf(v) >= 0;
+      return c.center === v;
+    }).length;
+  }
   function updateChipCounts() {
-    var open = openCourses(), ended = endedCourses();
     function setN(key, n) {
       var s = document.querySelector('[data-chip-n="' + key + '"]');
       if (!s) return;
       s.textContent = n;
       s.appendChild(el('span', 'visually-hidden', '개'));
     }
-    AGE_OPTIONS.forEach(function (o) {
-      var n = open.filter(function (c) { return matches(c, { age: 1 }) && (o.v === 'all' || c.ages.indexOf(o.v) >= 0); }).length;
-      setN('age:' + o.v, n);
-    });
-    SPORT_OPTIONS.forEach(function (o) {
-      setN('sport:' + o.v, open.filter(function (c) { return matches(c, { sport: 1 }) && sportOf(c) === o.v; }).length);
-    });
-    WHEN_OPTIONS.forEach(function (o) {
-      var pool = o.v === 'vacation' ? ended : open;
-      setN('when:' + o.v, pool.filter(function (c) { return matches(c, { when: 1 }) && whenOf(c).indexOf(o.v) >= 0; }).length);
-    });
-    CENTER_ORDER.forEach(function (id) {
-      setN('center:' + id, open.filter(function (c) { return matches(c, { center: 1 }) && c.center === id; }).length);
-    });
+    AGE_OPTIONS.forEach(function (o) { setN('age:' + o.v, chipCount('age', o.v)); });
+    SPORT_OPTIONS.forEach(function (o) { setN('sport:' + o.v, chipCount('sport', o.v)); });
+    WHEN_OPTIONS.forEach(function (o) { setN('when:' + o.v, chipCount('when', o.v)); });
+    CENTER_ORDER.forEach(function (id) { setN('center:' + id, chipCount('center', id)); });
   }
 
   function labelOf(opts, v) {
     for (var i = 0; i < opts.length; i++) if (opts[i].v === v) return opts[i].label;
     return v;
   }
-  // 결과가 0개일 때: 조건 하나씩 빼면 몇 개가 되는지 버튼으로
-  function renderEmpty(onlyVac) {
+  function copyState() { return { age: state.age, sports: state.sports.slice(), when: state.when.slice(), centers: state.centers.slice(), limitOnly: state.limitOnly, sort: state.sort }; }
+  function countFor(st) { var n = 0; openCourses().forEach(function (c) { if (matches(c, null, st)) n++; }); return n; }
+  // 결과가 0개일 때: 조건 하나를 빼거나 더하면 몇 개가 되는지 단추로, 그리고 조건 모두 풀기
+  function renderEmpty() {
     var box = $('emptyBox');
     box.textContent = '';
-    if (onlyVac) {
-      box.appendChild(el('p', null, '지금 신청할 수 있는 방학 특강은 아직 공개 자료에 없어요. 아래 지난 기록을 보세요.'));
-      box.hidden = false;
-      return;
-    }
     box.appendChild(el('p', 'empty-title', '조건에 맞는 반이 없어요.'));
-    var open = openCourses(), tries = [];
-    function count(fn) { var n = 0; open.forEach(function (c) { if (fn(c)) n++; }); return n; }
-    if (state.age !== 'all') tries.push({ label: '나이 "' + labelOf(AGE_OPTIONS, state.age) + '" 빼기', n: count(function (c) { return matches(c, { age: 1 }); }), run: function () { state.age = 'all'; } });
-    state.sports.forEach(function (v) {
-      tries.push({ label: '"' + labelOf(SPORT_OPTIONS, v) + '" 빼기', n: count(function (c) { return matches(c, { sport: 1 }) && (state.sports.length === 1 || sportOfIn(c, v)); }), run: function () { toggleIn(state.sports, v, false); } });
-    });
-    state.when.forEach(function (v) {
-      tries.push({ label: '"' + labelOf(WHEN_OPTIONS, v) + '" 빼기', n: count(function (c) { return matches(c, { when: 1 }) && (state.when.length === 1 || whenOfIn(c, v)); }), run: function () { toggleIn(state.when, v, false); } });
-    });
-    state.centers.forEach(function (v) {
-      tries.push({ label: '"' + SHORT_NAME[v] + '" 빼기', n: count(function (c) { return matches(c, { center: 1 }) && (state.centers.length === 1 || centerIn(c, v)); }), run: function () { toggleIn(state.centers, v, false); } });
-    });
-    tries = tries.filter(function (t) { return t.n > 0; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 4);
-    if (state.limitOnly) {
-      var nl = count(function (c) { return matches(c, { limit: 1 }); });
-      if (nl) tries.push({ label: '한도를 넘는 반도 보기', n: nl, run: function () { state.limitOnly = false; } });
+    box.appendChild(el('p', null, '나이나 때, 센터를 넓혀 보세요.'));
+    var tries = [];
+    function add(label, mut) {
+      var st = copyState(); mut(st);
+      var n = countFor(st);
+      if (n > 0) tries.push({ label: label, n: n, st: st });
     }
-    if (tries.length) {
-      box.appendChild(el('p', null, '조건을 하나 풀어 보세요.'));
-      var wrap = el('div', 'empty-actions');
-      tries.forEach(function (t) {
-        var b = el('button', 'krds-btn small tertiary', t.label + ' (' + t.n + '개)');
-        b.type = 'button';
-        b.addEventListener('click', function () {
-          t.run(); syncInputs(); onFilter();
-          $('resultCount').focus();
-        });
-        wrap.appendChild(b);
+    if (state.age !== 'all') add('나이 "' + labelOf(AGE_OPTIONS, state.age) + '" 빼기', function (st) { st.age = 'all'; });
+    state.sports.forEach(function (v) { add('"' + labelOf(SPORT_OPTIONS, v) + '" 빼기', function (st) { toggleIn(st.sports, v, false); }); });
+    state.when.forEach(function (v) { add('"' + labelOf(WHEN_OPTIONS, v) + '" 빼기', function (st) { toggleIn(st.when, v, false); }); });
+    state.centers.forEach(function (v) { add('"' + center(v).name + '" 빼기', function (st) { toggleIn(st.centers, v, false); }); });
+    // 칩 숫자가 0이 아닌 칩을 더하면 반이 생긴다
+    if (state.when.length) WHEN_OPTIONS.forEach(function (o) { if (state.when.indexOf(o.v) < 0) add('"' + o.label + '" 더하기', function (st) { st.when.push(o.v); }); });
+    if (state.centers.length) CENTER_ORDER.forEach(function (id) { if (state.centers.indexOf(id) < 0) add('"' + center(id).name + '" 더하기', function (st) { st.centers.push(id); }); });
+    if (state.sports.length) SPORT_OPTIONS.forEach(function (o) { if (state.sports.indexOf(o.v) < 0) add('"' + o.label + '" 더하기', function (st) { st.sports.push(o.v); }); });
+    tries = tries.sort(function (a, b) { return b.n - a.n; }).slice(0, 4);
+    if (state.limitOnly) add('한도를 넘는 반도 보기', function (st) { st.limitOnly = false; });
+    add('조건 모두 풀기', function (st) { st.age = 'all'; st.sports = []; st.when = []; st.centers = []; });
+    var wrap = el('div', 'empty-actions');
+    tries.forEach(function (t) {
+      var b = el('button', 'krds-btn small tertiary', t.label + ' (' + t.n + '개)');
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        state.age = t.st.age; state.sports = t.st.sports; state.when = t.st.when; state.centers = t.st.centers; state.limitOnly = t.st.limitOnly;
+        syncInputs(); onFilter();
+        $('resultCount').focus();
       });
-      box.appendChild(wrap);
-    }
+      wrap.appendChild(b);
+    });
+    box.appendChild(wrap);
     box.hidden = false;
   }
-  // 여러 개 고른 묶음에서 v 하나를 뺐을 때 남는 값으로 맞는지
-  function sportOfIn(c, v) { var rest = state.sports.filter(function (x) { return x !== v; }); return rest.indexOf(sportOf(c)) >= 0; }
-  function whenOfIn(c, v) { var rest = state.when.filter(function (x) { return x !== v; }), w = whenOf(c); return rest.some(function (x) { return w.indexOf(x) >= 0; }); }
-  function centerIn(c, v) { var rest = state.centers.filter(function (x) { return x !== v; }); return rest.indexOf(c.center) >= 0; }
 
   function renderFind() {
     var open = openCourses();
     var list = sortList(open.filter(function (c) { return matches(c); }));
-    var box = $('cards');
-    box.textContent = '';
+    findList = list;
     var unknownAge = state.age !== 'all' ? open.filter(function (c) { return !c.ages.length && matches(c, { age: 1 }); }).length : 0;
-    var showPast = state.when.indexOf('vacation') >= 0;
-    var ended = showPast ? sortList(endedCourses().filter(function (c) { return matches(c); })) : [];
 
     var count = $('resultCount');
     count.setAttribute('data-n', list.length);
@@ -413,7 +491,6 @@
     count.appendChild(document.createTextNode('반 '));
     count.appendChild(el('strong', 'num', String(list.length)));
     count.appendChild(document.createTextNode('개'));
-    if (ended.length) count.appendChild(el('span', 'result-sub', '지난 방학 특강 ' + ended.length + '개는 아래 기록에'));
 
     var extra = $('resultsExtra');
     extra.textContent = '';
@@ -429,56 +506,76 @@
     // 수영 반이 목록에 있을 때만 단계 설명을 붙인다(접어 둠)
     $('swimHelp').hidden = !list.some(function (c) { return sportOf(c) === 'swim'; });
 
+    var box = $('cards');
+    box.textContent = '';
     if (!list.length) {
-      renderEmpty(state.when.length === 1 && showPast);
+      renderEmpty();
     } else {
       $('emptyBox').hidden = true;
-      var frag = document.createDocumentFragment();
-      list.forEach(function (c) { frag.appendChild(row(c)); });
-      box.appendChild(frag);
+      appendRows(0, Math.min(shown, list.length));
     }
     box.hidden = !list.length;
+    renderMore();
 
-    // 방학 특강을 고르면 끝난 방학 특강과 지난 겨울방학 기록을 아래에 따로(담기 불가)
-    var pastBlock = $('pastBlock');
-    if (showPast) {
-      var ebox = $('endedCards');
-      ebox.textContent = '';
-      ended.forEach(function (c) { ebox.appendChild(row(c, { hl: 'h5' })); });
-      if (!ended.length) ebox.appendChild(el('li', 'row-empty', '조건에 맞는 지난 방학 특강이 없어요.'));
-      var past = sortList(data.past_winter.filter(function (c) { return matches(c, { when: 1 }); }));
-      var pbox = $('pastCards');
-      pbox.textContent = '';
-      past.forEach(function (c) { pbox.appendChild(row(c, { past: true, hl: 'h5' })); });
-      if (!past.length) pbox.appendChild(el('li', 'row-empty', '조건에 맞는 지난 기록이 없어요.'));
-      pastBlock.hidden = false;
-    } else {
-      pastBlock.hidden = true;
-    }
+    // 끝난 방학 특강과 지난 겨울방학 기록: 목록 아래 펼침(담기 불가). "때" 조건은 걸지 않는다
+    var ended = sortList(endedCourses().filter(function (c) { return matches(c, { when: 1 }); }));
+    var past = sortList(data.past_winter.filter(function (c) { return matches(c, { when: 1 }); }));
+    var ebox = $('endedCards'), pbox = $('pastCards');
+    ebox.textContent = ''; pbox.textContent = '';
+    ended.forEach(function (c) { ebox.appendChild(row(c, { hl: 'h4' })); });
+    if (!ended.length) ebox.appendChild(el('li', 'row-empty', '조건에 맞는 지난 방학 특강이 없어요.'));
+    past.forEach(function (c) { pbox.appendChild(row(c, { past: true, hl: 'h4' })); });
+    if (!past.length) pbox.appendChild(el('li', 'row-empty', '조건에 맞는 지난 기록이 없어요.'));
+    $('pastN').textContent = ended.length + past.length;
+    $('pastBlock').hidden = !(ended.length + past.length);
+    $('pastBlock').open = pastOpen;
     updateChipCounts();
+    updateBar();
+  }
+  function appendRows(from, to) {
+    var frag = document.createDocumentFragment();
+    for (var i = from; i < to; i++) frag.appendChild(row(findList[i]));
+    $('cards').appendChild(frag);
+  }
+  function renderMore() {
+    var left = findList.length - Math.min(shown, findList.length);
+    var mb = $('moreBox');
+    mb.hidden = left <= 0;
+    if (left > 0) $('moreBtn').textContent = Math.min(PAGE, left) + '개 더 보기 (남은 반 ' + left + '개)';
+  }
+  function showMore() {
+    var from = $('cards').children.length;
+    shown = Math.min(findList.length, from + PAGE);
+    appendRows(from, shown);
+    renderMore();
+    saveView();
+    var first = $('cards').children[from];
+    if (first) first.querySelector('.row-name').focus();
   }
 
   function renderResultsNote() {
     var m = data.meta.centers;
-    var p = $('resultsNote');
-    p.textContent = '';
-    p.appendChild(el('strong', null, '정원은 모집 인원이에요. 남은 자리는 센터에 물어보세요.'));
-    p.appendChild(document.createTextNode(' 자료 기준: ' + CENTER_ORDER.map(function (id) {
-      return SHORT_NAME[id] + ' ' + monthKo(m[id].snapshot_month);
-    }).join(', ') + '. 지금 시간표와 다를 수 있어요.'));
+    var p = $('resultsSrc');
+    var oldest = CENTER_ORDER.slice().sort(function (a, b) { return m[a].snapshot_month < m[b].snapshot_month ? -1 : 1; })[0];
+    p.textContent = '자료 기준: ' + CENTER_ORDER.map(function (id) {
+      return m[id].name + ' ' + monthKo(m[id].snapshot_month);
+    }).join(', ') + '. ' + m[oldest].name + ' 자료가 가장 오래돼 지금 시간표와 다를 수 있어요.';
   }
 
   /* ---------- 담기 ---------- */
+  function validIds(ids) { return ids.filter(function (id, i) { return byId[id] && !byId[id].ended && ids.indexOf(id) === i; }); }
   function loadPlan() {
     var fromUrl = new URLSearchParams(window.location.search).get('pick');
-    var ids = [];
-    if (fromUrl) ids = fromUrl.split(',');
-    else {
-      var raw = storageGet(PLAN_KEY);
-      if (raw) { try { ids = JSON.parse(raw) || []; } catch (e) { ids = []; } }
-    }
-    plan = ids.filter(function (id, i) { return byId[id] && !byId[id].ended && ids.indexOf(id) === i; });
-    if (fromUrl) savePlan();
+    var stored = [];
+    var raw = storageGet(PLAN_KEY);
+    if (raw) { try { stored = validIds(JSON.parse(raw) || []); } catch (e) { stored = []; } }
+    plan = stored;
+    if (!fromUrl) return;
+    var shared = validIds(fromUrl.split(','));
+    if (!shared.length) return;
+    var same = shared.length === stored.length && shared.every(function (id) { return stored.indexOf(id) >= 0; });
+    if (!stored.length) { plan = shared; savePlan(); }
+    else if (!same) pendingShare = shared;   // 받는 사람이 담아 둔 반이 있으면 묻는다
   }
   function savePlan() { storageSet(PLAN_KEY, JSON.stringify(plan)); }
   function planTotal() { return plan.reduce(function (s, id) { return s + ((byId[id] && byId[id].fee) || 0); }, 0); }
@@ -486,38 +583,54 @@
     var total = planTotal(), left = LIMIT - total;
     return '담은 반 ' + plan.length + '개, 월 합계 ' + won(total) + (plan.length ? (left >= 0 ? ', 한도까지 ' + won(left) : ', 한도보다 ' + won(-left) + ' 많음') : '');
   }
+  // 계획이 바뀌면 지난 되돌리기와 안내 문구는 지운다
+  function planChanged() {
+    undoPlan = null;
+    $('shareMsg').textContent = '';
+  }
   // 반 찾기에서 담기·빼기: 목록을 다시 그리지 않고 그 줄만 바꾼다(초점 유지)
   function togglePlan(id, btn) {
     if (!byId[id] || byId[id].ended) return;
     var i = plan.indexOf(id), added = i < 0;
     if (added) plan.push(id); else plan.splice(i, 1);
-    undoPlan = null;
+    planChanged();
     savePlan();
     var rows = document.querySelectorAll('#cards .row[data-id="' + id + '"]');
     for (var k = 0; k < rows.length; k++) {
       rows[k].classList.toggle('is-picked', added);
       var b = rows[k].querySelector('.pick-btn');
-      if (b) setPickButton(b, added);
+      if (b) setPickButton(b, byId[id], added);
     }
     if (btn) btn.focus();
     renderPlan();
     announce((added ? '담았어요. ' : '뺐어요. ') + planStatusText() + '.');
   }
-  // 짜 보기에서 빼기: 다음 줄의 빼기 단추(없으면 합계 제목)로 초점을 옮긴다
+  // 담은 반 화면에서 빼기: 다음 줄의 빼기 단추(없으면 합계 제목)로 초점을 옮긴다
   function removeFromPlan(id) {
     var i = plan.indexOf(id);
     if (i < 0) return;
-    var name = byId[id].name;
+    var name = displayName(byId[id]);
     plan.splice(i, 1);
-    undoPlan = null;
+    planChanged();
     savePlan();
     renderPlan();
-    renderFind();
+    syncFindRows();
     var rows = document.querySelectorAll('#planList .row');
     var next = rows[Math.min(i, rows.length - 1)];
-    var target = next ? next.querySelector('button') : $('planSumTitle');
+    var target = next ? next.querySelector('.row-act button') : $('planSumTitle');
     if (target) target.focus();
     announce('뺐어요: ' + name + '. ' + planStatusText() + '.');
+  }
+  // 반 찾기 목록의 담기 단추만 계획에 맞춘다(목록을 다시 그리지 않아 펼친 "더 보기"와 위치가 남는다)
+  function syncFindRows() {
+    var rows = document.querySelectorAll('#cards .row');
+    for (var k = 0; k < rows.length; k++) {
+      var id = rows[k].getAttribute('data-id'), on = plan.indexOf(id) >= 0;
+      rows[k].classList.toggle('is-picked', on);
+      var b = rows[k].querySelector('.pick-btn');
+      if (b) setPickButton(b, byId[id], on);
+    }
+    updateBar();
   }
 
   function overlaps(items) {
@@ -536,15 +649,41 @@
     }
     return out;
   }
-  function notice(kind, text) {
-    var d = el('div', 'notice is-' + kind);
-    var ico = el('i', 'svg-icon ' + (kind === 'danger' ? 'ico-error-fill' : kind === 'info' ? 'ico-information-fill' : 'i-warning'));
-    ico.setAttribute('aria-hidden', 'true');
-    d.appendChild(ico);
-    var p = el('p');
-    if (typeof text === 'string') p.textContent = text; else p.appendChild(text);
-    d.appendChild(p);
-    return d;
+
+  function renderSharePrompt() {
+    var box = $('sharePrompt');
+    box.textContent = '';
+    box.hidden = !pendingShare;
+    if (!pendingShare) return;
+    var shared = pendingShare;
+    var h = el('h3', 'sub-title', '공유받은 반이 ' + shared.length + '개 있어요');
+    h.id = 'sharePromptTitle';
+    h.tabIndex = -1;
+    box.appendChild(h);
+    var ul = el('ul', 'plain-list');
+    shared.forEach(function (id) { ul.appendChild(el('li', null, displayName(byId[id]) + ' (' + center(byId[id].center).name + ', 월 ' + won(byId[id].fee) + ')')); });
+    box.appendChild(ul);
+    box.appendChild(el('p', null, '지금 담아 둔 반 ' + plan.length + '개가 있어요. 공유받은 반으로 바꿀까요, 합칠까요?'));
+    var acts = el('div', 'share-acts');
+    function act(label, cls, fn) {
+      var b = el('button', 'krds-btn small ' + cls, label);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        fn();
+        pendingShare = null;
+        planChanged();
+        savePlan();
+        renderPlan();
+        syncFindRows();
+        $('planSumTitle').focus();
+        announce(label + '. ' + planStatusText() + '.');
+      });
+      acts.appendChild(b);
+    }
+    act('공유받은 반으로 바꾸기', 'primary', function () { plan = shared.slice(); });
+    act('합치기', 'secondary', function () { shared.forEach(function (id) { if (plan.indexOf(id) < 0) plan.push(id); }); });
+    act('내가 담은 반 그대로 두기', 'tertiary', function () { });
+    box.appendChild(acts);
   }
 
   function renderPlan() {
@@ -552,8 +691,11 @@
     var countBadge = $('planCount');
     countBadge.hidden = !items.length;
     countBadge.textContent = items.length;
+    countBadge.appendChild(el('span', 'visually-hidden', '개'));
     var total = items.reduce(function (s, c) { return s + (c.fee || 0); }, 0);
     var left = LIMIT - total;
+
+    renderSharePrompt();
 
     var sum = $('planSum');
     sum.textContent = '';
@@ -582,9 +724,7 @@
       sum.appendChild(ok);
     } else {
       var ov = el('p', 'sum-left is-over');
-      var oi = el('i', 'svg-icon ico-error-fill');
-      oi.setAttribute('aria-hidden', 'true');
-      ov.appendChild(oi);
+      ov.appendChild(icon('ico-error-fill'));
       ov.appendChild(el('strong', 'num', '한도보다 ' + won(-left) + ' 많아요'));
       ov.appendChild(el('span', 'sum-left-note', '넘는 금액을 어떻게 내는지는 센터와 이용권 누리집에 확인하세요.'));
       sum.appendChild(ov);
@@ -593,40 +733,58 @@
       sum.appendChild(el('p', 'sum-foot', '금액은 ' + Array.from(new Set(items.map(function (c) { return monthKo(c.record_month); }))).join(', ') + ' 자료예요.'));
     }
 
+    // 확인할 것은 상자 하나에 모으고, 시간 겹침은 그 반 줄에도 적는다
+    var clash = {};
+    var ovs = overlaps(items);
+    ovs.forEach(function (o) {
+      (clash[o[0].id] = clash[o[0].id] || []).push({ other: o[1], days: o[2] });
+      (clash[o[1].id] = clash[o[1].id] || []).push({ other: o[0], days: o[2] });
+    });
     var warn = $('planWarn');
     warn.textContent = '';
-    overlaps(items).forEach(function (o) {
-      warn.appendChild(notice('danger', '시간이 겹쳐요: ' + o[0].name + ', ' + o[1].name + ' (' + o[2].join('·') + '요일)'));
-    });
+    var checks = [];
+    if (ovs.length) {
+      var names = [];
+      ovs.forEach(function (o) { [o[0], o[1]].forEach(function (c) { var n = displayName(c); if (names.indexOf(n) < 0) names.push(n); }); });
+      checks.push('시간이 겹치는 반이 있어요: ' + names.join(', ') + '.');
+    }
     var areas = Array.from(new Set(items.map(function (c) { return center(c.center).area; })));
-    if (areas.length > 1) {
-      warn.appendChild(notice('warning', areas.join(', ') + ' 반을 함께 담았어요. 서로 멀리 떨어진 곳이라 한 주에 같이 다니기 어려울 수 있어요. 오가는 길을 먼저 따져 보세요.'));
-    }
-    if (items.length > 1) {
-      var t = document.createDocumentFragment();
-      t.appendChild(document.createTextNode('이용권 누리집 이용안내에는 "월 최대 10만 5천원 범위 내 스포츠강좌(복수강좌) 수강료 지원"이라고 적혀 있어요. 담은 반을 같은 달에 함께 낼 수 있는지는 센터와 '));
-      t.appendChild(extLink('https://svoucher.kspo.or.kr/svoucher/main/contents.do?menuNo=13&topMenuNo=3', '이용권 누리집'));
-      t.appendChild(document.createTextNode('에서 확인하세요.'));
-      warn.appendChild(notice('info', t));
-    }
-    if (items.some(function (c) { return c.vacation; })) {
-      warn.appendChild(notice('warning', '방학 특강 금액은 특강 기간 전체 금액이에요. 월 합계에 그대로 더했어요.'));
+    if (areas.length > 1) checks.push(areas.join(', ') + ' 반을 함께 담았어요. 서로 멀리 떨어진 곳이라 한 주에 같이 다니기 어려울 수 있어요.');
+    if (checks.length) {
+      var d = el('div', 'notice ' + (ovs.length ? 'is-danger' : 'is-warning'));
+      d.appendChild(icon(ovs.length ? 'ico-error-fill' : 'i-warning'));
+      var body = el('div', 'notice-body');
+      if (checks.length === 1) body.appendChild(el('p', null, checks[0]));
+      else {
+        var ul = el('ul', 'notice-list');
+        checks.forEach(function (t) { ul.appendChild(el('li', null, t)); });
+        body.appendChild(ul);
+      }
+      d.appendChild(body);
+      warn.appendChild(d);
     }
 
     var ol = $('planList');
     ol.textContent = '';
-    items.forEach(function (c) { ol.appendChild(row(c, { inPlan: true })); });
+    items.forEach(function (c) { ol.appendChild(row(c, { inPlan: true, clashes: clash[c.id] })); });
     ol.hidden = !items.length;
     $('planEmpty').hidden = items.length > 0;
-    $('shareBox').hidden = !items.length && !undoPlan;
-    $('clearPlan').hidden = !items.length;
+    $('shareBox').hidden = !items.length;
 
     // 물어볼 것
     var ask = $('askList');
     ask.textContent = '';
-    ask.appendChild(el('li', null, (items.length === 1 ? '"' + items[0].name + '" 반을' : '이 반을') + ' 스포츠강좌이용권으로 낼 수 있나요?'));
+    ask.appendChild(el('li', null, (items.length === 1 ? '"' + displayName(items[0]) + '" 반을' : '이 반을') + ' 스포츠강좌이용권으로 낼 수 있나요?'));
     ask.appendChild(el('li', null, '지금 자리가 남아 있나요? (자료의 정원은 모집 인원이에요.)'));
-    if (items.length > 1) ask.appendChild(el('li', null, '이용권 하나로 같은 달에 두 반 이상을 낼 수 있나요?'));
+    if (items.length > 1) {
+      var li3 = el('li', null, '이용권 하나로 같은 달에 두 반 이상을 낼 수 있나요? ');
+      var q = el('span', 'ask-note');
+      q.appendChild(document.createTextNode('이용권 누리집 이용안내에는 "월 최대 10만 5천원 범위 내 스포츠강좌(복수강좌) 수강료 지원"이라고 적혀 있어요('));
+      q.appendChild(extLink('https://svoucher.kspo.or.kr/svoucher/main/contents.do?menuNo=13&topMenuNo=3', '이용안내 보기'));
+      q.appendChild(document.createTextNode(').'));
+      li3.appendChild(q);
+      ask.appendChild(li3);
+    }
 
     var centersInPlan = items.length ? CENTER_ORDER.filter(function (id) { return items.some(function (c) { return c.center === id; }); }) : CENTER_ORDER;
     var cl = $('contactList');
@@ -636,36 +794,83 @@
       var li = el('li', 'contact-item');
       li.appendChild(el('p', 'contact-name', c.name + ' (' + c.area + ')'));
       var acts = el('div', 'contact-acts');
-      var tel = el('a', 'krds-btn small secondary');
-      tel.href = telHref(c.phone);
-      var ti = el('i', 'svg-icon ico-call');
-      ti.setAttribute('aria-hidden', 'true');
-      tel.appendChild(ti);
-      tel.appendChild(document.createTextNode('전화 ' + c.phone));
-      tel.setAttribute('aria-label', c.name + '에 전화하기 ' + phoneSpoken(c.phone));
-      acts.appendChild(tel);
+      acts.appendChild(telButton(c, '전화 '));
       acts.appendChild(extLink(c.info_url, '요금과 시간 안내', 'krds-btn small text'));
+      acts.appendChild(mapLink(c));
       li.appendChild(acts);
       cl.appendChild(li);
     });
-    renderPlanBar();
+    updateBar();
   }
 
-  function renderPlanBar() {
+  /* ---------- 아래 막대: 담은 반 요약, 휴대폰에서 결과로 가기 ---------- */
+  var barTick = false;
+  function updateBar() {
+    if (!data) return;
     var bar = $('planBar');
-    var show = plan.length > 0 && currentRoute === 'find';
+    var onFind = currentRoute === 'find';
+    var mobile = !wideMQ.matches;
+    var isStatic = bar.classList.contains('is-static') || shortMQ.matches;
+    var toResults = false;
+    if (onFind && mobile) {
+      if (isStatic) toResults = true;
+      else {
+        var f = $('filters').getBoundingClientRect(), rc = $('resultCount').getBoundingClientRect();
+        toResults = f.bottom > 0 && rc.top > window.innerHeight - 96;
+      }
+    }
+    var show = onFind && (plan.length > 0 || toResults);
     bar.hidden = !show;
-    document.documentElement.classList.toggle('has-planbar', show);
-    if (!plan.length) return;
+    document.documentElement.classList.toggle('has-planbar', show && !isStatic);
+    if (!show) { document.documentElement.style.removeProperty('--planbar-h'); return; }
     var total = planTotal(), left = LIMIT - total;
+    var showPlanBtn = plan.length && !(toResults && !isStatic);
     var t = $('planBarText');
     t.textContent = '';
-    t.appendChild(document.createTextNode('담은 반 ' + plan.length + '개 · 월 '));
-    t.appendChild(el('strong', 'num', won(total)));
-    if (left < 0) {
-      t.appendChild(el('span', 'planbar-over', '한도보다 ' + won(-left) + ' 많음'));
+    t.hidden = !plan.length;
+    if (plan.length) {
+      // 결과로 가기 단추가 자리를 차지할 때는 요약 글이 담은 반 화면으로 가는 링크가 된다
+      if (!showPlanBtn) { var a = el('a', 'planbar-link'); a.href = '#plan'; a.id = 'planBarLink'; t.appendChild(a); t = a; }
+      t.appendChild(document.createTextNode('담은 반 ' + plan.length + '개 · '));
+      if (left < 0) {
+        t.appendChild(icon('i-warning'));
+        t.appendChild(el('strong', 'num planbar-over', '한도보다 ' + won(-left) + ' 많음'));
+      } else {
+        t.appendChild(document.createTextNode('월 '));
+        t.appendChild(el('strong', 'num', won(total)));
+      }
     }
+    var rb = $('toResults');
+    rb.hidden = !toResults;
+    rb.textContent = findList.length ? (plan.length ? '' : '조건에 맞는 ') + '반 ' + findList.length + '개 보기' : '맞는 반 0개, 넓힐 조건 보기';
+    $('toPlan').hidden = !showPlanBtn;
     bar.classList.toggle('is-over', left < 0);
+    bar.classList.toggle('only-btn', !plan.length);
+    checkBarHeight();
+    // 초점이 막대 뒤에 숨지 않게 실제 막대 높이만큼 아래 여백을 둔다
+    var fixed = !bar.classList.contains('is-static') && !shortMQ.matches;
+    document.documentElement.style.setProperty('--planbar-h', fixed ? bar.offsetHeight + 'px' : '0px');
+  }
+  // 글자를 크게 키워 막대가 화면 1/4을 넘으면 고정을 풀어 본문 흐름에 둔다
+  function checkBarHeight() {
+    var bar = $('planBar');
+    if (bar.hidden || bar.classList.contains('is-static') || shortMQ.matches) return;
+    if (bar.offsetHeight > window.innerHeight * 0.25) {
+      bar.classList.add('is-static');
+      document.documentElement.classList.remove('has-planbar');
+      updateBar();
+    }
+  }
+  function onScroll() {
+    if (currentRoute !== 'find') return;
+    findScrollY = window.scrollY;
+    if (barTick) return;
+    barTick = true;
+    window.requestAnimationFrame(function () { barTick = false; updateBar(); saveView(); });
+  }
+  function saveView() {
+    if (currentRoute !== 'find') return;
+    sessionSet(VIEW_KEY, { q: window.location.search, y: findScrollY, shown: shown, past: pastOpen });
   }
 
   function shareUrl() {
@@ -673,30 +878,32 @@
   }
   function clearPlan() {
     if (!plan.length) return;
-    undoPlan = plan.slice();
+    var removed = plan.slice();
     var n = plan.length;
     plan = [];
+    planChanged();
+    undoPlan = removed;
     savePlan();
     renderPlan();
-    renderFind();
+    syncFindRows();
     var msg = $('shareMsg');
-    msg.textContent = '';
     msg.appendChild(document.createTextNode('담은 반 ' + n + '개를 모두 뺐어요. '));
     var u = el('button', 'krds-btn small tertiary', '되돌리기');
     u.type = 'button';
     u.id = 'undoClear';
     u.addEventListener('click', function () {
-      plan = undoPlan || [];
-      undoPlan = null;
+      if (!undoPlan) return;
+      // 지운 목록만 되살린다(그 사이 담은 반이 있으면 남긴다)
+      var back = undoPlan;
+      plan = back.concat(plan.filter(function (id) { return back.indexOf(id) < 0; }));
+      planChanged();
       savePlan();
-      msg.textContent = '';
       renderPlan();
-      renderFind();
+      syncFindRows();
       $('planSumTitle').focus();
       announce('되돌렸어요. ' + planStatusText() + '.');
     });
     msg.appendChild(u);
-    $('shareBox').hidden = true;
     u.focus();
     announce('담은 반 ' + n + '개를 모두 뺐어요. 되돌리기 단추가 있어요.');
   }
@@ -710,7 +917,7 @@
       var c = m.centers[id];
       var tr = el('tr');
       var td0 = el('td', 'num');
-      td0.appendChild(extLink('https://www.data.go.kr/data/' + c.portal_id + '/fileData.do', c.portal_id));
+      td0.appendChild(extLink('https://www.data.go.kr/data/' + c.portal_id + '/fileData.do', c.portal_id, 'cell-link'));
       tr.appendChild(td0);
       tr.appendChild(el('td', null, (c.portal && c.portal.name) || PORTAL_NAME[id]));
       tr.appendChild(el('td', 'num', c.file_date));
@@ -809,13 +1016,13 @@
     }
     document.title = VIEW_TITLE[r] + ' - ' + SITE;
     currentRoute = r;
-    if (data) renderPlanBar();
     if (prev !== null && prev !== r) {
       var h = $('h-' + r);
       if (h) h.focus({ preventScroll: true });
       // 반 찾기로 돌아오면 보던 자리로
       window.scrollTo(0, r === 'find' ? findScrollY : 0);
     }
+    updateBar();
   }
 
   var AGE_KEYS = AGE_OPTIONS.map(function (o) { return o.v; });
@@ -832,6 +1039,8 @@
     list('sport', function (v) { return okSport.indexOf(v) >= 0; }, state.sports);
     list('when', function (v) { return okWhen.indexOf(v) >= 0; }, state.when);
     list('center', function (v) { return !!data.meta.centers[v]; }, state.centers);
+    // 예전 주소의 when=vacation은 지난 방학 특강 기록을 펼친 채로 연다
+    if ((q.get('when') || '').split(',').indexOf('vacation') >= 0) pastOpen = true;
     if (q.get('limit') === 'all') state.limitOnly = false;
     if (q.get('sort') === 'fee') state.sort = 'fee';
   }
@@ -865,12 +1074,21 @@
     renderResultsNote();
     // 공유 링크(pick)는 담은 반으로 옮겼으니 주소에서 뺀다. 찾기 조건은 주소에 남긴다
     writeQuery();
+    // 새로 고침해도 펼친 목록과 보던 자리를 되살린다
+    var saved = sessionGet(VIEW_KEY);
+    var restoreY = null;
+    if (saved && saved.q === window.location.search) {
+      shown = Math.max(PAGE, saved.shown || PAGE);
+      if (saved.past) pastOpen = true;
+      restoreY = saved.y;
+    }
     renderFind();
     renderPlan();
     renderNote();
     $('copyLink').addEventListener('click', function () {
       var url = shareUrl();
       var msg = $('shareMsg');
+      undoPlan = null;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(function () { msg.textContent = '링크를 복사했어요. 이 링크를 열면 담은 반이 그대로 보여요.'; announce('링크를 복사했어요.'); },
           function () { msg.textContent = url; });
@@ -879,11 +1097,31 @@
       }
     });
     $('clearPlan').addEventListener('click', clearPlan);
-    window.addEventListener('scroll', function () { if (currentRoute === 'find') findScrollY = window.scrollY; }, { passive: true });
+    $('moreBtn').addEventListener('click', showMore);
+    $('toResults').addEventListener('click', function () {
+      var rc = $('resultCount');
+      rc.scrollIntoView({ block: 'start' });
+      rc.focus({ preventScroll: true });
+    });
+    $('toFilters').addEventListener('click', function () {
+      var first = document.querySelector('#ageChips input:checked') || document.querySelector('#ageChips input');
+      $('filters').scrollIntoView({ block: 'start' });
+      if (first) first.focus({ preventScroll: true });
+    });
+    $('pastBlock').addEventListener('toggle', function () { pastOpen = $('pastBlock').open; saveView(); });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', function () { $('planBar').classList.remove('is-static'); updateBar(); });
+    window.addEventListener('pagehide', saveView);
     window.addEventListener('hashchange', route);
     route();
+    if (currentRoute === 'find' && restoreY != null) {
+      findScrollY = restoreY;
+      window.scrollTo(0, restoreY);
+      updateBar();
+    }
   }
 
+  if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
   fetch(DATA_URL)
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(init)
