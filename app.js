@@ -331,9 +331,16 @@
 
     var meta = el('p', 'row-meta');
     var partial = !opts.inPlan && agePartial(c);
-    [cm.name, (partial ? '대상: ' : '') + ageLine(c), '모집 ' + (c.capacity != null ? c.capacity + '명' : '인원 미기재')].forEach(function (t, i) {
+    [cm.name, (partial ? '대상: ' : '') + ageLine(c), null].forEach(function (t, i) {
       if (i) meta.appendChild(el('span', 'visually-hidden', ', '));
-      meta.appendChild(el('span', 'row-meta-item' + (i === 1 ? ' row-age' + (partial ? ' is-partial' : '') : ''), t));
+      var item = el('span', 'row-meta-item' + (i === 1 ? ' row-age' + (partial ? ' is-partial' : '') : ''), t);
+      if (i === 2) {
+        // 정원은 자료의 정원 칸 그대로. 좁은 화면에서는 괄호가 다음 줄로 넘어갈 수 있게 한다
+        item.appendChild(document.createTextNode('정원 ' + (c.capacity != null ? c.capacity + '명' : '미기재')));
+        item.appendChild(document.createElement('wbr'));
+        item.appendChild(el('span', 'nowrap', '(남은 자리 미확인)'));
+      }
+      meta.appendChild(item);
     });
     li.appendChild(meta);
 
@@ -411,6 +418,8 @@
     if (!on && i >= 0) arr.splice(i, 1);
   }
   function buildChips() {
+    // 다시 시도로 init이 또 불려도 칩이 두 벌 생기지 않게 비우고 새로 만든다
+    ['ageChips', 'sportChips', 'whenChips', 'centerChips'].forEach(function (id) { $(id).textContent = ''; });
     var ageBox = $('ageChips');
     AGE_OPTIONS.forEach(function (o) {
       ageBox.appendChild(chip('radio', 'age', o.v, o.label, o.small, state.age === o.v, function () {
@@ -436,9 +445,6 @@
         toggleIn(state.centers, id, ev.target.checked); onFilter();
       }));
     });
-    $('limitOnly').addEventListener('change', function (ev) { state.limitOnly = ev.target.checked; onFilter(); });
-    $('sortBy').addEventListener('change', function (ev) { state.sort = ev.target.value; onFilter(); });
-    $('filters').addEventListener('submit', function (ev) { ev.preventDefault(); });
   }
   function syncInputs() {
     var inputs = document.querySelectorAll('#filters input');
@@ -837,7 +843,7 @@
     var ask = $('askList');
     ask.textContent = '';
     ask.appendChild(el('li', null, (items.length === 1 ? '"' + displayName(items[0]) + '" 반을' : '이 반을') + ' 스포츠강좌이용권으로 낼 수 있나요?'));
-    ask.appendChild(el('li', null, '지금 자리가 남아 있나요? (자료에는 모집 인원만 있어요.)'));
+    ask.appendChild(el('li', null, '지금 자리가 남아 있나요? (자료의 정원은 남은 자리가 아니에요.)'));
     if (items.length > 1) {
       var li3 = el('li', null, '이용권 하나로 같은 달에 두 반 이상을 낼 수 있나요? ');
       var q = el('span', 'ask-note');
@@ -1120,33 +1126,14 @@
     try { window.history.replaceState(null, '', url); } catch (e) { /* file:// 등 */ }
   }
 
-  function init(json) {
-    data = json;
-    LIMIT = data.meta.voucher_limit || LIMIT;
-    // 화면 파일을 만든 뒤에 끝난 방학 특강도 여는 날 기준으로 끝난 반으로 본다
-    var d = new Date();
-    var today = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-    data.courses.forEach(function (c) {
-      if (c.vacation && c.vacation_end && c.vacation_end < today) c.ended = true;
-      byId[c.id] = c;
-    });
-    readQuery();
-    loadPlan();
-    buildChips();
-    syncInputs();
-    // 공유 링크(pick)는 담은 반으로 옮겼으니 주소에서 뺀다. 찾기 조건은 주소에 남긴다
-    writeQuery();
-    // 새로 고침해도 펼친 목록과 보던 자리를 되살린다
-    var saved = sessionGet(VIEW_KEY);
-    var restoreY = null;
-    if (saved && saved.q === window.location.search) {
-      shown = Math.max(PAGE, saved.shown || PAGE);
-      if (saved.past) pastOpen = true;
-      restoreY = saved.y;
-    }
-    renderFind();
-    renderPlan();
-    renderNote();
+  // 고정 요소(단추, 창)의 이벤트는 처음 한 번만 연결한다. 다시 시도해도 두 번 붙지 않는다
+  var wired = false;
+  function wireOnce() {
+    if (wired) return;
+    wired = true;
+    $('limitOnly').addEventListener('change', function (ev) { state.limitOnly = ev.target.checked; onFilter(); });
+    $('sortBy').addEventListener('change', function (ev) { state.sort = ev.target.value; onFilter(); });
+    $('filters').addEventListener('submit', function (ev) { ev.preventDefault(); });
     $('copyLink').addEventListener('click', function () {
       var url = shareUrl();
       var msg = $('shareMsg');
@@ -1186,6 +1173,49 @@
     window.addEventListener('resize', function () { $('planBar').classList.remove('is-static'); updateBar(); });
     window.addEventListener('pagehide', saveView);
     window.addEventListener('hashchange', route);
+  }
+
+  // 받은 자료의 최소 구조: 센터 네 곳, 반 목록과 지난 기록 배열, 반마다 id·요일·나이 배열
+  function validData(json) {
+    if (!json || typeof json !== 'object' || !json.meta || !json.meta.centers) return false;
+    if (!CENTER_ORDER.every(function (id) { return json.meta.centers[id] && json.meta.centers[id].name; })) return false;
+    if (!Array.isArray(json.courses) || !json.courses.length || !Array.isArray(json.past_winter)) return false;
+    return json.courses.concat(json.past_winter).every(function (c) {
+      return c && typeof c.id === 'string' && typeof c.center === 'string' && Array.isArray(c.days) && Array.isArray(c.ages);
+    });
+  }
+
+  function init(json) {
+    data = json;
+    byId = {};
+    state = { age: 'all', sports: [], when: [], centers: [], limitOnly: true, sort: 'time' };
+    plan = []; undoPlan = null; pendingShare = null; pastOpen = false; shown = PAGE; findList = [];
+    LIMIT = data.meta.voucher_limit || LIMIT;
+    // 화면 파일을 만든 뒤에 끝난 방학 특강도 여는 날 기준으로 끝난 반으로 본다
+    var d = new Date();
+    var today = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    data.courses.forEach(function (c) {
+      if (c.vacation && c.vacation_end && c.vacation_end < today) c.ended = true;
+      byId[c.id] = c;
+    });
+    readQuery();
+    loadPlan();
+    buildChips();
+    syncInputs();
+    // 공유 링크(pick)는 담은 반으로 옮겼으니 주소에서 뺀다. 찾기 조건은 주소에 남긴다
+    writeQuery();
+    // 새로 고침해도 펼친 목록과 보던 자리를 되살린다
+    var saved = sessionGet(VIEW_KEY);
+    var restoreY = null;
+    if (saved && saved.q === window.location.search) {
+      shown = Math.max(PAGE, saved.shown || PAGE);
+      if (saved.past) pastOpen = true;
+      restoreY = saved.y;
+    }
+    renderFind();
+    renderPlan();
+    renderNote();
+    wireOnce();
     route();
     if (currentRoute === 'find' && restoreY != null) {
       findScrollY = restoreY;
@@ -1202,13 +1232,17 @@
     fetch(DATA_URL)
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (json) {
+        if (!validData(json)) throw new Error('자료 구조가 맞지 않음');
+        init(json);
         loading = false;
         document.documentElement.classList.remove('load-failed');
         $('loadError').hidden = true;
-        init(json);
         if (retried) { var h = $('h-' + currentRoute); if (h) h.focus(); }
-      }, function (e) {
+      })
+      .catch(function (e) {
+        // 네트워크, JSON 읽기, 구조 검사, 화면 만들기(init) 중 어디서 실패해도 같은 안내와 다시 시도
         loading = false;
+        data = null;
         if (window.console) console.error(e);
         document.documentElement.classList.add('load-failed');
         $('loadError').hidden = false;

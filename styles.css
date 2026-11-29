@@ -232,6 +232,7 @@ p { margin: 0 0 1.2rem; }
 .row-act { margin-top: 0.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
 .row-act .krds-btn { min-height: 4.4rem; height: auto; font-size: var(--fs-small); font-weight: var(--fw-medium); }
 /* 대상 학년은 회색 줄 안에서도 눈에 띄게. 고른 나이의 일부만 받는 반은 "대상:"을 붙여 더 진하게 */
+.nowrap { white-space: nowrap; }
 .row-meta .row-age { color: var(--c-text); font-weight: var(--fw-medium); }
 .row-meta .row-age.is-partial { font-weight: var(--fw-strong); }
 /* 센터가 쓴 원래 강좌명: 접어 둠 */
