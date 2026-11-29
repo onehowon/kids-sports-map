@@ -1,0 +1,13 @@
+KRDS(Korea Design System) 1.1.0 일부 파일
+
+본 저작물은 행정안전부에서 2024년 작성하여 공공누리 제1유형으로 개방한
+'범정부 UI/UX 디자인시스템(KRDS)'을 이용하였으며, 해당 저작물은
+'KRDS 디자인시스템 홈페이지(www.krds.go.kr)'에서 무료로 다운받으실 수 있습니다.
+
+- 출처: https://www.krds.go.kr , https://github.com/KRDS-uiux/krds-uiux
+- 받은 곳: npm 패키지 krds-uiux@1.1.0 (https://cdn.jsdelivr.net/npm/krds-uiux@1.1.0/)
+- 넣은 파일: resources/css/component/output.css, resources/css/token/krds_tokens.css,
+  resources/img/component/icon/*.svg (공식 배너용 ico_flag.svg는 넣지 않음)
+- 이용 조건: 공공누리 제1유형(출처표시). 상업적 이용과 변경 가능.
+- 이 사이트는 정부·기관의 공식 서비스가 아니므로 KRDS의 공식 배너, 운영기관 식별자,
+  정부 상징은 쓰지 않습니다.
