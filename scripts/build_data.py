@@ -32,24 +32,46 @@ import sys
 
 VOUCHER_LIMIT = 105000
 
+# 열 대응표. 센터마다 파일 형식이 바뀐 적이 있어 형식을 여럿 둔다(새 형식을 앞에). 머리글에 열이 모두 있는 첫 형식을 쓴다.
+# 2026-11-23 갱신 파일: 수영장은 시작일자·종료일자가 "시작종료일자" 한 열로, 일산은 수영장과 같은 머리글로,
+# 분당은 예전 일산과 비슷한 머리글(시작월일·요일·강습반·금액)로 바뀌었다.
+# 일산 새 형식의 "시작월" 값은 "2026-07-25"처럼 연도가 일(日) 자리에 들어가 있어(=2025년 7월), 개설 월은 시작종료일자의 시작일에서 읽는다
+# (month_from_period). 2026-11-23 파일 18,036행 모두 두 값이 맞는 것을 확인했다.
 CENTERS = {
     'swim': dict(name='올림픽수영장', short='수영장', region='서울 송파구', site='https://www.ksponco.or.kr/sports/olparkswim',
-                 portal='15101610', detect='강좌코드명',
-                 cols=dict(month='시작월', sport='강좌코드명', name='강좌명', time='시작종료시간', cap='정원',
-                           days='요일', target='강습반', fee='강좌금액', start='시작일자', end='종료일자')),
+                 portal='15101610',
+                 formats=[
+                     dict(month='시작월', sport='강좌코드명', name='강좌명', time='시작종료시간', cap='정원',
+                          days='요일', target='강습반', fee='강좌금액', start='시작종료일자', end='시작종료일자'),   # 2026-11-23
+                     dict(month='시작월', sport='강좌코드명', name='강좌명', time='시작종료시간', cap='정원',
+                          days='요일', target='강습반', fee='강좌금액', start='시작일자', end='종료일자'),         # 2026-05-11
+                 ]),
     'olsc': dict(name='올림픽공원스포츠센터', short='올림픽SC', region='서울 송파구', site='https://www.ksponco.or.kr/sports/olparksports',
-                 portal='15110953', detect='수강시간',
-                 cols=dict(month='수강월', sport='종목', name='강좌명', time='수강시간', cap='정원',
-                           days='수강요일', target='수강대상', fee='수강금액', start='수강시작일', end='수강종료일')),
+                 portal='15110953',
+                 formats=[
+                     dict(month='수강월', sport='종목', name='강좌명', time='수강시간', cap='정원',
+                          days='수강요일', target='수강대상', fee='수강금액', start='수강시작일', end='수강종료일'),   # 2026-06-01
+                 ]),
     'ilsan': dict(name='일산올림픽스포츠센터', short='일산', region='경기 고양시', site='https://www.ksponco.or.kr/sports/ilsansports',
-                  portal='15114776', detect='금액',
-                  cols=dict(month='시작월', sport='종목', name='강좌명', time='시작종료시간', cap='정원',
-                            days='요일', target='강습반', fee='금액', start='시작일', end='종료일')),
+                  portal='15114776',
+                  formats=[
+                      dict(month='시작월', sport='강좌코드명', name='강좌명', time='시작종료시간', cap='정원',
+                           days='요일', target='강습반', fee='강좌금액', start='시작종료일자', end='시작종료일자',
+                           month_from_period=True),                                                                  # 2026-11-23
+                      dict(month='시작월', sport='종목', name='강좌명', time='시작종료시간', cap='정원',
+                           days='요일', target='강습반', fee='금액', start='시작일', end='종료일'),                   # 2026-07-31
+                  ]),
     'bundang': dict(name='분당올림픽스포츠센터', short='분당', region='경기 성남시', site='https://www.ksponco.or.kr/sports/bundangsports',
-                    portal='15118652', detect='수강료',
-                    cols=dict(month='수강월', sport='종목', name='강좌명', time='시작종료시간', cap='정원',
-                              days='수강요일', target='수강대상', fee='수강료', start='기간시작일', end='기간종료일')),
+                    portal='15118652',
+                    formats=[
+                        dict(month='시작월일', sport='종목', name='강좌명', time='시작종료시간', cap='정원',
+                             days='요일', target='강습반', fee='금액', start='시작일', end='종료일'),                 # 2026-11-23
+                        dict(month='수강월', sport='종목', name='강좌명', time='시작종료시간', cap='정원',
+                             days='수강요일', target='수강대상', fee='수강료', start='기간시작일', end='기간종료일'),   # 2026-07-20
+                    ]),
 }
+COL_KEYS = ('month', 'sport', 'name', 'time', 'cap', 'days', 'target', 'fee', 'start', 'end')
+
 
 # ---------- 대상 분류 ----------
 TARGET_KIDS = {'어린이': '어린이', '청소년': '청소년', '유아': '유아', '청소년(여)': '청소년'}
@@ -67,14 +89,15 @@ STOP_WORDS = set('''성인 전체 유아 어린이 청소년 주부 여성 남�
 강사 선생 코치 트레이너 수업 레슨 회원 전용 이상 이하 가능 불가 포함 제외 할인 무료 유료 한강 문화 우수 성장 안전 건강 체력 기구 매트 소도구 밴드 폼롤러 필라 요가 헬스 골프 테니스 농구 축구 배드민턴
 탁구 검도 스쿼시 스케이트 피겨 하키 발레 무용 댄스 줌바 라인 에어로빅 트램 점핑 아쿠아 워킹 조깅 러닝 크루 스피닝 수구 생존수영 시간 지도 진도 과정 코스 입문 입문반 경로 노인 장년 중년 성인반 여성반 남성반 혼성
 서현 분당 일산 송파 올림픽 한국 국민 공단 센터 수영장 강좌 종목 운영 변경 추가 신설 폐강 대기 접수 등록 연장 재등록 개인 단체 그룹 소그룹 세미 프라이빗 원데이 체험 무료체험
-복습 마감 강사미정 미정 예정 이용불가 이용가능 신설강좌 진도상담 모델워킹 이름바뀜 추가모집 임시삭제 설반예정 체조 웰니스룸 소체육관 유아풀 합반 승급 운영예정 합반예정 사항참조 부터운영 공지사항참조'''.split())
+복습 마감 강사미정 미정 예정 이용불가 이용가능 가능자 신설강좌 진도상담 모델워킹 이름바뀜 추가모집 임시삭제 설반예정 체조 웰니스룸 소체육관 유아풀 합반 승급 운영예정 합반예정 사항참조 부터운영 공지사항참조'''.split())
 # 한 글자 접미는 사람 이름 끝에 잘 안 오는 것만(영·용·주·조·부·중·고·형은 이름에 흔해 넣지 않음)
 STOP_SUFFIX = ('반', '풀', '룸', '초', '실', '관', '급', '턴', '생', '팀', '단', '회', '분', '세', '시',
                '전용', '이상', '이하', '수영', '교실', '과정', '강습', '레슨', '운동', '체조', '요가', '댄스', '스쿨', '예정', '가능', '불가', '학년', '단체', '성인부', '여성부', '남성부')
 FEE_ITEM_RE = re.compile(r'교재비|간식비|재료비|보증금|입회비|연회비')
 GROUP_RE = re.compile(r'학교단체|단체\)|\(단체|단체강습|단체수업')   # 학교 단체 계약(생존수영 등)은 개인이 신청하는 반이 아님
-# 끝 토큰 바로 앞 문자 조건: ')' ']' 숫자 '시' '분' '-' '_' 뒤에(공백 허용) 오는 한글 2~4자
-NAME_TAIL_RE = re.compile(r'(?<=[)\]\d시분\-_])\s*([가-힣]{2,4})\s*$')
+# 끝 토큰 바로 앞 문자 조건: ')' ']' 숫자 '시' '분' '-' '_' '/' 뒤에(공백 허용) 오는 한글 2~4자
+# ('/'는 2026-11-23 분당 파일의 "...[20년~21년생]/ ○○" 꼴 때문에 넣음)
+NAME_TAIL_RE = re.compile(r'(?<=[)\]\d시분\-_/])\s*([가-힣]{2,4})\s*$')
 NAME_TAIL_SPACE_RE = re.compile(r'\s+([가-힣]{2,4})\s*$')
 # "..._강사○○○" 꼴: '강사' 뒤에 붙은 이름
 NAME_AFTER_GANGSA_RE = re.compile(r'(강사)\s*([가-힣]{2,4})\s*$')
@@ -105,7 +128,7 @@ def strip_instructor(name, name_dict):
     if m:
         tok = m.group(1)
         # 2글자는 ')' 바로 뒤(공백 없이)일 때만, 또는 사전에 있을 때만
-        directly = raw[m.start():m.start(1)].strip() == '' and m.start() > 0 and raw[m.start() - 1] in ')]-_'
+        directly = raw[m.start():m.start(1)].strip() == '' and m.start() > 0 and raw[m.start() - 1] in ')]-_/'
         if looks_like_person(tok, allow_two=directly) or tok in name_dict:
             return raw[:m.start()].rstrip(' -_/,·'), tok
     m = NAME_TAIL_SPACE_RE.search(raw)
@@ -139,12 +162,27 @@ def read_csv(path):
     return header, out
 
 
-def detect_center(header):
+PORTAL_ID_RE = re.compile(r'(?:^|[^\d])(\d{8})_')
+
+
+def pick_format(cid, header):
+    """머리글에 열이 모두 있는 첫 형식(없으면 None)"""
     hs = set(header)
-    for cid, spec in CENTERS.items():
-        if spec['detect'] in hs:
-            return cid
+    for fmt in CENTERS[cid]['formats']:
+        if all(fmt[k] in hs for k in COL_KEYS):
+            return fmt
     return None
+
+
+def detect_center(header, path=''):
+    """파일 이름의 포털 데이터 번호로 센터를 정하고, 번호가 없으면 머리글이 맞는 형식이 하나뿐인 센터로 정한다."""
+    m = PORTAL_ID_RE.search(os.path.basename(path))
+    if m:
+        for cid, spec in CENTERS.items():
+            if spec['portal'] == m.group(1):
+                return cid
+    hits = [cid for cid in CENTERS if pick_format(cid, header)]
+    return hits[0] if len(hits) == 1 else None
 
 
 DATE_RE = re.compile(r'(\d{4})-(\d{2})-(\d{2})')
@@ -280,19 +318,33 @@ def main():
     center_files = {}
     for path in args.csv:
         header, rows = read_csv(path)
-        cid = detect_center(header)
+        cid = detect_center(header, path)
         if not cid:
             print(f'[건너뜀] 센터를 알 수 없는 파일: {path}', file=sys.stderr)
             continue
+        cols = pick_format(cid, header)
+        if not cols:
+            sys.exit(f'{CENTERS[cid]["name"]} 파일의 열 이름이 아는 형식과 다릅니다. CENTERS[{cid!r}]["formats"]에 새 형식을 넣으세요.\n머리글: {header}')
+        CENTERS[cid]['cols'] = cols
+        print(f'[열 대응] {CENTERS[cid]["name"]}: ' + ', '.join(f'{k}={cols[k]}' for k in COL_KEYS)
+              + (' (개설 월은 시작종료일자의 시작일)' if cols.get('month_from_period') else ''))
         center_files[cid] = os.path.basename(path)
         fm = FILE_DATE_RE.search(os.path.basename(path))
         CENTERS[cid]['file_date'] = f'{fm.group(1)}-{fm.group(2)}-{fm.group(3)}' if fm else None
-        cols = CENTERS[cid]['cols']
+        mismatch = 0
         for r in rows:
             r['_center'] = cid
-            r['_month'] = parse_month(r.get(cols['month'], ''))
+            if cols.get('month_from_period'):
+                r['_month'] = parse_month(r.get(cols['start'], ''))
+                raw = re.match(r'\d{2}(\d{2})-(\d{2})-(\d{2})', r.get(cols['month'], ''))
+                if raw and r['_month'] != f'20{raw.group(3)}-{raw.group(2)}':
+                    mismatch += 1
+            else:
+                r['_month'] = parse_month(r.get(cols['month'], ''))
             rows_all.append(r)
             center_rows[cid] += 1
+        if cols.get('month_from_period'):
+            print(f'  {cols["month"]} 열(연도가 일 자리)과 시작일의 월이 다른 행: {mismatch}개')
 
     # 2) 센터별 월 분포 → 기준 월
     month_counts = {cid: collections.Counter() for cid in center_files}

@@ -197,6 +197,8 @@
       s = s.replace(/^\s*(?:\d{2}\.\s*|\((?:\d+월)?신설\)\s*|\(방특연계\)\s*|\(?\d차\)?\s*\/?\s*|\/\s*)/, '');
     } while (s !== prev);
     // 방학 특강의 "/월~금/7.27~8.14/15회/19년~11년생" 꼬리
+    // "오리발 월/금"의 '/'는 요일 구분이라 아래 '/' 나누기 전에 쉼표로
+    s = s.replace(/오리발\s*=?\s*[월화수목금토일](?:\s*[\/,]\s*[월화수목금토일])+(?![가-힣])/g, function (m) { return m.replace(/\//g, ','); });
     s = s.split('/').filter(function (seg) {
       var t = seg.trim();
       return t && !DAY_RUN.test(t) && !/^\d{1,2}\.\d{1,2}~\d{1,2}\.\d{1,2}$/.test(t) && !/^\d+회$/.test(t) && !/^\d{2}년?생?~\d{2}년생?$/.test(t);
@@ -205,11 +207,17 @@
     s = s.replace(/\((?:메인풀|보조풀)[^)]*\)/g, ' ').replace(/\[할인없음\]/g, ' ');
     s = s.replace(/\d{1,2}:\d{2}\s*~\s*\d{1,2}:\d{2}/g, ' ').replace(/\d{4}-\d{4}/g, ' ').replace(/\d{1,2}시/g, ' ');
     // 오리발 요일: 수업 요일과 같으면 "오리발"만
-    s = s.replace(/[\/,]?\s*오리발\s*=?\s*([월화수목금토일](?:\s*,\s*[월화수목금토일])*)(?![가-힣])/g, function (m, d) {
+    var ORI = /[\/,]?\s*오리발\s*=?\s*([월화수목금토일](?:\s*,\s*[월화수목금토일])*)(?![가-힣])/g;
+    var oriLabel = function (d) {
       var ds = d.replace(/[\s,]/g, '').split('');
       var same = ds.length === c.days.length && ds.every(function (x) { return c.days.indexOf(x) >= 0; });
-      return same ? ' (오리발) ' : ' (오리발 ' + ds.join('·') + '요일) ';
+      return same ? '오리발' : '오리발 ' + ds.join('·') + '요일';
+    };
+    // 괄호 안의 "(초등.접영.오리발=화)"는 괄호를 겹치지 않고 그 괄호 속 꼬리표 하나로 둔다
+    s = s.replace(/\(([^()]*오리발[^()]*)\)/g, function (m, inner) {
+      return '(' + inner.replace(ORI, function (m2, d) { return '.' + oriLabel(d); }) + ')';
     });
+    s = s.replace(ORI, function (m, d) { return ' (' + oriLabel(d) + ') '; });
     // 괄호 속 꼬리표: 요일, 학년, 나이, 자유이용을 빼고 남은 말만
     s = s.replace(/\(([^()]*)\)/g, function (m, inner) {
       var parts = inner.split(/[.,]/).map(function (p) { return p.trim(); }).filter(function (p) {

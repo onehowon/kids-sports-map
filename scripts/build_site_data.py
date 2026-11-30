@@ -37,12 +37,13 @@ CENTER_INFO = {
     'bundang': dict(area='경기 성남', info_url='https://www.ksponco.or.kr/sports/menu.es?mid=b10203000000',
                     phone='031-708-7481(내선 4)', voucher_name='분당올림픽스포츠센터(등록 이름: 국민체육진흥공단)'),
 }
-# 공공데이터포털 상세 페이지(2026-11-23 확인): 데이터 이름·이용허락범위·업데이트 주기·차기 등록 예정일
+# 공공데이터포털 상세 페이지: 데이터 이름·이용허락범위·업데이트 주기·차기 등록 예정일
+# (이용허락범위·주기 2026-11-23 확인, 차기 등록 예정일은 2026-11-23 갱신 파일이 올라온 뒤의 포털 표기)
 PORTAL_META = {
-    'swim': dict(name='올림픽수영장 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-05-11'),
+    'swim': dict(name='올림픽수영장 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-11-23'),
     'olsc': dict(name='올림픽스포츠센터 강좌정보', license='이용허락범위 제한 없음', cycle='반기', next='2026-12-29'),
-    'ilsan': dict(name='일산스포츠센터 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-08-03'),
-    'bundang': dict(name='분당스포츠센터 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-07-20'),
+    'ilsan': dict(name='일산스포츠센터 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-11-24'),
+    'bundang': dict(name='분당스포츠센터 강좌정보', license='이용허락범위 제한 없음', cycle='연간', next='2027-11-23'),
 }
 CENTER_ORDER = ['swim', 'olsc', 'ilsan', 'bundang']
 
